@@ -8,7 +8,7 @@ document
 	.addEventListener('submit', onSubmitForm);
 
 
-async function runScript(nifiUrl, username, password, pgId) {
+async function runScript(nifiUrl, username, password, pgId, provenanceLimit) {
     try{
         startButtonLoader();
         
@@ -24,12 +24,13 @@ async function runScript(nifiUrl, username, password, pgId) {
         
         const res = await fetch('/analyze', {
 			method: 'POST',
-			body: JSON.stringify({ 
-				nifiUrl, 
-				username, 
-				password, 
-				pgId, 
-				socketId: window.Terminal.getSocketId() 
+			body: JSON.stringify({
+				nifiUrl,
+				username,
+				password,
+				pgId,
+				provenanceLimit,
+				socketId: window.Terminal.getSocketId()
 			}),
 			headers: { 'Content-Type': 'application/json' },
 		});
@@ -64,12 +65,13 @@ async function onSubmitForm(event) {
     const password = formData.get('password');
     const nifiUrl = formData.get('url');
     let pgid = formData.get('pgid');
+    const provenanceLimit = parseInt(formData.get('provenanceLimit'), 10) || 0;
 
     if(pgid.trim() === ''){
         pgid = null;
     }
 
-    await runScript(nifiUrl, username, password, pgid);
+    await runScript(nifiUrl, username, password, pgid, provenanceLimit);
 }
 
 function outputError(message){

@@ -63,8 +63,11 @@ app.get('/', (req, res) =>
 	res.sendFile(path.resolve('./server/static/index.html'))
 );
 app.post('/analyze', async (req, res) => {
-	const { username, password, nifiUrl, pgId, socketId } = req.body;
+	const { username, password, nifiUrl, pgId, provenanceLimit, socketId } = req.body;
 	const filePath = `data/${uuid()}.db`;
+
+	const provenanceMaxResults = Number.parseInt(provenanceLimit, 10);
+	const hasProvenanceLimit = Number.isFinite(provenanceMaxResults);
 
 	try {
 		// Create events object that emits to the specific socket
@@ -95,6 +98,12 @@ app.post('/analyze', async (req, res) => {
 			dbPath: filePath,
 			pgId: pgId || 'root',
 			noExit: true,
+			...(hasProvenanceLimit && {
+				provenance: {
+					enabled: provenanceMaxResults > 0,
+					maxResults: provenanceMaxResults,
+				},
+			}),
 		}, events);
 
 		// Schedule file deletion after 10 minutes

@@ -3,10 +3,11 @@ import { Config, getConfig } from './config';
 import { ProcessorDatabase } from './database';
 import { listConnectionsForGroup } from './get-connections';
 import { getProcessGroups } from './get-process-groups';
-import { getProcessorsInGroup } from './get-processors';
+import { getProcessorsInGroup, ProcessorInfo } from './get-processors';
 import { getStatusHistory } from './get-status-history';
 import { createNiFiClient, NiFiBaseClient } from './nifi-base';
 import { selectProcessGroup } from './user-prompts';
+import { streamProvenanceEventsForProcessor } from './provenance-events';
 
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
@@ -72,6 +73,8 @@ async function analyzeProcessGroups(
 					statusHistory.aggregateSnapshots.length +
 					statusHistory.nodeSnapshots.length
 				} metrics for processor: ${processor.name}` });
+
+			await collectProvenance(client, database, processor, config, events);
 		}
 	}
 
@@ -101,6 +104,45 @@ async function analyzeProcessGroups(
 				events.onMessage?.({ content: `  ${stat.execution}: ${stat.count}` });
 			}
 		);
+	}
+}
+
+/**
+ * Streams and persists provenance events for a single processor.
+ *
+ * Provenance is best-effort: it depends on the NiFi provenance repository being
+ * enabled and the caller holding the "view provenance" policy. A failure here
+ * (e.g. a 403, or a node without provenance data) must never abort the wider
+ * analysis, so errors are reported and swallowed per processor.
+ */
+async function collectProvenance(
+	client: NiFiBaseClient,
+	database: ProcessorDatabase,
+	processor: ProcessorInfo,
+	config: Config,
+	events: Events
+): Promise<void> {
+	if (!config.provenance.enabled) return;
+
+	try {
+		let eventCount = 0;
+		const provenanceEvents = streamProvenanceEventsForProcessor(
+			client,
+			processor.id,
+			{ maxResults: config.provenance.maxResults }
+		);
+
+		for await (const batch of provenanceEvents) {
+			database.insertProvenanceEvents(batch);
+			eventCount += batch.length;
+		}
+
+		if (eventCount > 0) {
+			events.onMessage?.({ content: `🧬 Inserted ${eventCount} provenance events for processor: ${processor.name}` });
+		}
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		events.onMessage?.({ content: `⚠️  Skipped provenance for ${processor.name}: ${message}` });
 	}
 }
 
