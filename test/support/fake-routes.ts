@@ -46,7 +46,7 @@ export function createRoutes(context: RouteContext): readonly Route[] {
 				...(request.query.includeAncestorGroups === 'true' ? ancestors(flow, group(id)) : []),
 				...(request.query.includeDescendantGroups === 'true' ? flow.subtree(group(id).id) : []),
 			]);
-			return json({ controllerServices: [...flow.services.values()].filter(service => scope.has(service.groupId)).map(serviceEntity) });
+			return json({ controllerServices: [...flow.services.values()].filter(service => scope.has(service.groupId)).map(service => serviceEntity(flow, service)) });
 		}),
 		get(/^\/flow\/processors\/([^/]+)\/status\/history$/, (_, id = '') => {
 			const processor = flow.find(flow.processors, id, 'processor');
@@ -101,10 +101,10 @@ function changeRoutes({ flow, registry }: RouteContext, { get, post, put, group 
 			flow.setRunState(port(id), textAt(request.body, 'state') as RunState);
 			return json(portEntity(port(id)));
 		}),
-		get(/^\/controller-services\/([^/]+)$/, (_, id = '') => json(serviceEntity(flow.find(flow.services, id, 'controller service')))),
+		get(/^\/controller-services\/([^/]+)$/, (_, id = '') => json(serviceEntity(flow, flow.find(flow.services, id, 'controller service')))),
 		put(/^\/controller-services\/([^/]+)\/run-status$/, (request, id = '') => {
 			checkRevision(request, flow.find(flow.services, id, 'controller service'));
-			return json(serviceEntity(flow.updateService(id, { state: textAt(request.body, 'state') === 'ENABLED' ? 'ENABLED' : 'DISABLED' })));
+			return json(serviceEntity(flow, flow.updateService(id, { state: textAt(request.body, 'state') === 'ENABLED' ? 'ENABLED' : 'DISABLED' })));
 		}),
 
 		get(/^\/process-groups\/([^/]+)$/, (_, id = '') => json(groupEntity(flow, group(id)))),

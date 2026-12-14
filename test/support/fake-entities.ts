@@ -158,14 +158,20 @@ export function groupFlowEntity(flow: FakeFlow, group: FakeGroup) {
 	};
 }
 
-export function serviceEntity(service: FakeService) {
+export function serviceEntity(flow: FakeFlow, service: FakeService) {
 	return {
 		...entity(service),
 		parentGroupId: service.groupId,
 		component: {
 			id: service.id, parentGroupId: service.groupId, name: service.name, type: service.type, state: service.state,
 			validationErrors: service.validationErrors,
-			referencingComponents: service.usedBy.map(user => ({ id: user.id, component: { id: user.id, name: user.name, state: user.state } })),
+			referencingComponents: service.usedBy.map(user => ({
+				id: user.id,
+				component: {
+					...user, groupId: (flow.processors.get(user.id) ?? flow.services.get(user.id))?.groupId,
+					referenceType: flow.services.has(user.id) ? 'ControllerService' : 'Processor',
+				},
+			})),
 		},
 	};
 }
