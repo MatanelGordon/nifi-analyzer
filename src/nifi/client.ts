@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import axios, { AxiosError, type AxiosInstance, type AxiosResponse } from 'axios';
-import { fromNetworkError, fromResponse, isTransient, looksLikeHtml, NiFiError, rejectedHost } from './errors.js';
+import { fromNetworkError, fromResponse, isRejectedHost, isTransient, looksLikeHtml, NiFiError, rejectedHost } from './errors.js';
 import { createLimiter } from './limiter.js';
 import { normalizeNiFiUrl } from './url.js';
 
@@ -92,7 +92,7 @@ export function createNiFiClient(options: NiFiClientOptions): NiFiClient {
 
 		// An unsecured NiFi has no login and says so with a conflict.
 		if (response.status === 409 && url.startsWith('http:')) return { kind: 'none' };
-		if (response.status === 400 && !looksLikeHtml(response.data)) {
+		if (response.status === 400 && !looksLikeHtml(response.data) && !isRejectedHost(response.data)) {
 			throw new NiFiError('credentials', 'NiFi did not accept this username and password.', 400);
 		}
 		if (response.status === 409) {
@@ -183,7 +183,7 @@ function unwrap<T>(response: AxiosResponse<T>, host: string): T {
 	// NiFi 1.x reports a rejected host name as an HTML page with status 200, and a
 	// single sign-on proxy answers with its login page.
 	if (looksLikeHtml(data)) {
-		throw /invalid host header/i.test(String(data)) ? rejectedHost(host, status) : notNiFi(host);
+		throw isRejectedHost(data) ? rejectedHost(host, status) : notNiFi(host);
 	}
 	return data;
 }

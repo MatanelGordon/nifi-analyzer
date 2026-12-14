@@ -54,6 +54,12 @@ describe('signing in', () => {
 		expect(browser.cookies.size).toBe(0);
 	});
 
+	it('at a name NiFi 2 does not know itself by says so, instead of blaming the password', async () => {
+		const [nifi, app] = [await resources.nifi({ login: LOGIN, version: '2.2.0' }), await startApp(resources)];
+		nifi.fail({ path: /access\/token/, status: 400, body: '{\n"message":"Invalid SNI",\n"url":"https://127.0.0.1:8443/nifi-api/access/token",\n"status":"400"\n}', contentType: 'application/json' });
+		expect((await app.browser().signIn(nifi)).body).toMatchObject({ kind: 'rejected-host' });
+	});
+
 	it('at an address that belongs to some other program says to check the address', async () => {
 		const app = await startApp(resources);
 		const { body } = await app.browser().post('/session', signInAs({ url: app.url }));

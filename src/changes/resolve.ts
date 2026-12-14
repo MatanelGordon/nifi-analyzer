@@ -58,12 +58,7 @@ export async function findComponent(client: NiFiClient, reference: string, kinds
 	const isRoot = text.toLowerCase() === 'root' || text === root.id || same(text, root.name);
 	if (isRoot && kinds.includes('PROCESS_GROUP')) return rootGroup;
 
-	const hits = UUID.test(text)
-		? (await search(client, text, kinds)).filter(hit => hit.id === text.toLowerCase())
-		: await searchByName(client, text, kinds);
-	const found = await mapLimit(hits, MAX_PARALLEL_READS, hit => locate(client, hit));
-	const matches = UUID.test(text) ? found : found.filter(component => matchesPath(component, text));
-
+	const matches = UUID.test(text) ? await findById(client, text, kinds) : await findByName(client, text, root.name, kinds);
 	const [first, ...others] = matches;
 	if (first && others.length === 0) return first;
 	if (first) {
@@ -72,15 +67,32 @@ export async function findComponent(client: NiFiClient, reference: string, kinds
 	throw new ChangeError(await notFound(client, text, kinds));
 }
 
-async function searchByName(client: NiFiClient, text: string, kinds: readonly ComponentKind[]): Promise<SearchHit[]> {
+async function findById(client: NiFiClient, id: string, kinds: readonly ComponentKind[]): Promise<readonly Found[]> {
+	return locateAll(client, (await search(client, id, kinds)).filter(hit => hit.id === id.toLowerCase()));
+}
+
+async function findByName(client: NiFiClient, text: string, rootName: string, kinds: readonly ComponentKind[]): Promise<readonly Found[]> {
 	// A name may contain a slash itself, so try the whole text before reading it as a path.
 	const whole = (await search(client, text, kinds)).filter(hit => same(hit.name, text));
-	const parts = text.split(PATH_SEPARATOR);
-	const [group = '', last = text] = parts.slice(-2);
-	if (whole.length > 0 || parts.length === 1) return whole;
-	// Most flows have many processors with the same name, so leave out the ones in other groups early.
-	const isInGroup = (hit: SearchHit): boolean => hit.groupName === null || same(hit.groupName.split(PATH_SEPARATOR).at(-1) ?? '', group);
-	return (await search(client, last, kinds)).filter(hit => same(hit.name, last) && isInGroup(hit));
+	if (whole.length > 0) return locateAll(client, whole);
+
+	for (const path of pathsIn(text, rootName)) {
+		const [group = '', name = ''] = path.slice(-2);
+		// Most flows have many processors with the same name, so leave out the ones in other groups early.
+		const hits = (await search(client, name, kinds)).filter(hit => same(hit.name, name) && (hit.groupName === null || same(hit.groupName, group)));
+		const found = (await locateAll(client, hits)).filter(component => endsLike(component, path));
+		if (found.length > 0) return found;
+	}
+	return [];
+}
+
+/**
+ * The ways to read a text as a path. “Deliver/Slow enrich” has two parts, and so has
+ * “Deliver / Read in/out”, where only the slash with spaces around it separates.
+ */
+function pathsIn(text: string, rootName: string): ReadonlyArray<readonly string[]> {
+	const readings = [text.split(/\s+\/\s+/), text.split(PATH_SEPARATOR)].filter(parts => parts.length > 1);
+	return readings.flatMap(parts => (same(parts[0] ?? '', 'root') ? [parts, [rootName, ...parts.slice(1)]] : [parts]));
 }
 
 /** NiFi searches services by name only from some versions on, so they are looked up directly. */
@@ -98,12 +110,12 @@ async function locate(client: NiFiClient, hit: SearchHit): Promise<Found> {
 	return { kind: hit.kind as ComponentKind, id: hit.id, name: hit.name || kindName(hit.kind as ComponentKind), groupId: hit.groupId, groupPath };
 }
 
+const locateAll = (client: NiFiClient, hits: readonly SearchHit[]): Promise<Found[]> => mapLimit(hits, MAX_PARALLEL_READS, hit => locate(client, hit));
+
 /** `Deliver / Slow enrich` matches any path that ends like that. */
-function matchesPath(component: Found, text: string): boolean {
-	if (same(component.name, text)) return true;
-	const wanted = text.split(PATH_SEPARATOR).map(part => part.toLowerCase());
-	const actual = [...component.groupPath.split(PATH_SEPARATOR), component.name].map(part => part.toLowerCase());
-	return wanted.length <= actual.length && wanted.every((part, i) => part === actual[actual.length - wanted.length + i]);
+function endsLike(component: Found, path: readonly string[]): boolean {
+	const full = ` / ${component.groupPath} / ${component.name}`.toLowerCase();
+	return full.endsWith(` / ${path.join(' / ')}`.toLowerCase());
 }
 
 async function notFound(client: NiFiClient, text: string, kinds: readonly ComponentKind[]): Promise<string> {
@@ -119,9 +131,14 @@ function candidates(components: readonly Found[]): string {
 	return [...lines, ...(components.length > MAX_CANDIDATES ? ['- and more'] : [])].join('\n');
 }
 
-/** A name in NiFi may hold line breaks, which could imitate further lines of an approval. */
+/** Invisible characters, among them the ones that show the text after them in another order. */
+const INVISIBLE = /[\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/gu;
+
+export const hasInvisible = (text: string): boolean => text.search(INVISIBLE) >= 0;
+
+/** A name in NiFi may hold line breaks or invisible characters, which could disguise what an approval says. */
 export function singleLine(text: string): string {
-	return text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+	return text.replace(INVISIBLE, '').replace(/[\s\p{Cc}]+/gu, ' ').trim();
 }
 
 function same(a: string, b: string): boolean {

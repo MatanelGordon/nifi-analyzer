@@ -72,6 +72,24 @@ describe('the tools that only read', () => {
 		expect(text).not.toContain('hunter2');
 	});
 
+	it('show a setting as empty that somebody emptied on purpose', async () => {
+		const { nifi, ids, read } = await setUp();
+		const { config } = nifi.flow.processors.get(ids.slowId) ?? {};
+		nifi.flow.updateProcessor(ids.slowId, { config: { ...config, properties: { ...config?.properties as object, 'HTTP Method': '' } } });
+		expect(await read('nifi_show_component', { component: 'Slow enrich' })).not.toContain('HTTP Method = GET');
+	});
+
+	it('understand a path that starts at “root”', async () => {
+		const { read } = await setUp();
+		expect(await read('nifi_show_component', { component: 'root / Deliver' })).toContain('# NiFi Flow / Deliver');
+	});
+
+	it('understand a path to a name that contains a slash', async () => {
+		const { nifi, ids, read } = await setUp();
+		nifi.flow.addProcessor({ name: 'Read in/out', groupId: ids.deliverId });
+		expect(await read('nifi_show_component', { component: 'Deliver / Read in/out' })).toContain('# Read in/out');
+	});
+
 	it('list messages for everything, a group or one component', async () => {
 		const { read } = await setUp();
 		expect((await read('nifi_messages')).split('\n')).toHaveLength(2);

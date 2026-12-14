@@ -23,4 +23,9 @@ describe('a change step', () => {
 		expect(accepts({ do: 'set_state', component: `a${character}b`, action: 'stop' })).toBe(false);
 		expect(accepts({ do: 'connect', from: 'a', to: 'b', relationships: [`x${character}y`] })).toBe(false);
 	});
+
+	it('do not create anything under a name that looks different than it is', () => {
+		expect(stepSchema.safeParse({ do: 'create_group', name: 'Archive\u202E' }).success).toBe(false);
+		expect(stepSchema.safeParse({ do: 'create_group', name: 'ארכיון' }).success).toBe(true);
+	});
 });

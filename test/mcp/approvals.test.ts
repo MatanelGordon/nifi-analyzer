@@ -146,6 +146,21 @@ describe('the tools that change something', () => {
 		expect([ai.questions, latest()]).toEqual([[], undefined]);
 	});
 
+	const REORDERS_TEXT = /[\u202A-\u202E\u2066-\u2069]/;
+	it('show no characters from NiFi that reorder the question', async () => {
+		const { nifi, ai } = await setUp({ person: () => 'decline' });
+		nifi.flow.renameGroup(nifi.flow.rootId, 'Flow \u202Elaicremmoc');
+		await ai.call('nifi_set_state', { component: 'Deliver', action: 'stop' });
+		expect(ai.questions).toHaveLength(1);
+		expect(ai.questions[0]).not.toMatch(REORDERS_TEXT);
+	});
+
+	it('show no characters from the AI client that reorder the question', async () => {
+		const { ai } = await setUp({ person: () => 'decline' });
+		await ai.call('nifi_set_state', { component: 'Deliver', action: 'stop', reason: 'so\u202Edetseuqer' }).catch(() => undefined);
+		expect(ai.questions.join()).not.toMatch(REORDERS_TEXT);
+	});
+
 	it('do not exist in read-only mode', async () => {
 		const { ai } = await setUp({ readOnly: true, person: () => 'accept' });
 		const { tools } = await ai.client.listTools();

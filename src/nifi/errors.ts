@@ -92,7 +92,7 @@ export function fromNetworkError(error: AxiosError, host: string): NiFiError {
 export function fromResponse(status: number, body: unknown, host: string): NiFiError {
 	const text = extractMessage(body);
 
-	if (/invalid host header|Invalid SNI/i.test(rawText(body))) return rejectedHost(host, status);
+	if (isRejectedHost(body)) return rejectedHost(host, status);
 	if (status === 401) return new NiFiError('credentials', text || 'NiFi did not accept the login.', status);
 	if (status === 403) return new NiFiError('forbidden', text || 'Your NiFi user is not allowed to do this.', status);
 	if (status === 404) return new NiFiError('not-found', text || 'NiFi could not find this component.', status);
@@ -109,8 +109,15 @@ export function rejectedHost(host: string, status?: number): NiFiError {
 	);
 }
 
+export function isRejectedHost(body: unknown): boolean {
+	return /invalid host header|Invalid SNI/i.test(rawText(body));
+}
+
+/** NiFi 1 answers errors as text or a page, NiFi 2 also as `{ "message": … }`. */
 function rawText(body: unknown): string {
-	return typeof body === 'string' ? body : '';
+	if (typeof body === 'string') return body;
+	const message = typeof body === 'object' && body !== null && 'message' in body ? body.message : undefined;
+	return typeof message === 'string' ? message : '';
 }
 
 function extractMessage(body: unknown): string {
