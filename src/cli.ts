@@ -46,6 +46,7 @@ async function main(): Promise<void> {
 		password: argv.auth?.slice(separator + 1) ?? nifi.password,
 		verifyTls: nifi.verifyTls,
 		caFile: nifi.caFile,
+		localhostAddress: nifi.localhostAddress,
 	};
 	const client = createNiFiClient(connection);
 	await client.login();

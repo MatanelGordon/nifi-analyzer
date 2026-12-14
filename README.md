@@ -20,7 +20,7 @@ docker compose up -d
 
 Open <http://localhost:3000>, and sign in with the address, username and password you use for NiFi itself.
 
-When NiFi runs on the same computer, its address is `https://host.docker.internal:8443`, not `localhost`. Inside a container, `localhost` is the container.
+When NiFi runs on the same computer, its address is `https://localhost:8443`, as in the browser. Docker Compose takes care that `localhost` is your computer and not the container.
 
 ### On a network without internet
 
@@ -61,6 +61,7 @@ All are environment variables, and all are optional. With Docker Compose, put th
 | `NIFI_URL` | | Filled in on the sign-in page |
 | `NIFI_VERIFY_TLS` | `false` | Check NiFi's certificate |
 | `NIFI_CA_FILE` | | Certificate file of your own authority. Switches the check on. With Docker Compose, also remove the `#` in front of `./certs:/certs:ro`, put the file into the folder `certs`, and use `/certs/your-file.pem` |
+| `LOCALHOST_ADDRESS` | `host.docker.internal` with Docker Compose | Where `localhost` in the address of NiFi leads |
 | `DATA_DIR` | `./data` | Without Docker: where analyses are kept |
 | `ANALYSIS_TTL_HOURS` | `24` | Analyses are deleted this long after they finish |
 | `MAX_PARALLEL_ANALYSES` | `2` | More wait their turn. One person can have 3 waiting or running |
@@ -91,7 +92,7 @@ Tables from version 1 keep their names and columns. One thing is different: `pro
 
 | You see | Reason |
 |---|---|
-| “refused the connection” | Wrong port, or `localhost` from inside Docker. See [Start](#start) |
+| “refused the connection” | Wrong port. Or the container was started without Docker Compose, where `localhost` is the container itself: set `LOCALHOST_ADDRESS` |
 | “refuses requests addressed to” | NiFi only answers to names it knows. Use the name you use in the browser, or add this one to `nifi.web.proxy.host` in `nifi.properties` |
 | “sends visitors on to” | NiFi is at another address. Enter that one instead |
 | “did not accept this username and password” | Use the login of NiFi's own sign-in page. Certificates and single sign-on are not supported |

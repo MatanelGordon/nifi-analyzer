@@ -81,7 +81,7 @@ export function fromNetworkError(error: AxiosError, host: string): NiFiError {
 	if (code === 'ECONNREFUSED') {
 		return new NiFiError(
 			'unreachable',
-			`${host} refused the connection. Check the port. Inside Docker, "localhost" is the container itself: use the server's real name or host.docker.internal.`,
+			`${host} refused the connection. Check the port.${/^(localhost|127\.)/.test(host) ? ' In a container, this is the container itself unless LOCALHOST_ADDRESS says otherwise. The real name of the server always works.' : ''}`,
 			undefined,
 			options
 		);

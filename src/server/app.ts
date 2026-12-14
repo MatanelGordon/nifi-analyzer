@@ -14,7 +14,7 @@ import { createWebApp } from './web-app.js';
 const WEB_ROOT = path.join(PROJECT_ROOT, 'dist', 'web');
 
 export function createApp(config: AppConfig): App {
-	const connections = createConnectionRegistry({ caFile: config.nifi.caFile });
+	const connections = createConnectionRegistry(config.nifi);
 	const jobs = createJobManager({ dataDir: config.dataDir, ttlMs: config.analysisTtlMs, maxParallel: config.maxParallelAnalyses });
 	return {
 		express: createWebApp({

@@ -18,7 +18,7 @@ describe('the settings', () => {
 	it('have a default for everything', () => {
 		expect(loadConfig({})).toEqual({
 			port: 3000, host: '0.0.0.0', dataDir: path.resolve('./data'), analysisTtlMs: 24 * 3_600_000, maxParallelAnalyses: 2, trustProxy: false,
-			nifi: { url: undefined, username: undefined, password: undefined, verifyTls: false, caFile: undefined },
+			nifi: { url: undefined, username: undefined, password: undefined, verifyTls: false, caFile: undefined, localhostAddress: undefined },
 			llmUpdatePassword: undefined,
 		});
 	});
@@ -28,11 +28,11 @@ describe('the settings', () => {
 		writeFileSync(caFile, 'certificate');
 		expect(loadConfig({
 			PORT: '8088', HOST: '127.0.0.1', DATA_DIR: '/srv/data', ANALYSIS_TTL_HOURS: '1.5', MAX_PARALLEL_ANALYSES: '4',
-			NIFI_URL: ' https://nifi:8443 ', NIFI_USERNAME: 'admin', NIFI_PASSWORD: ' keeps its spaces ', NIFI_VERIFY_TLS: 'Yes', NIFI_CA_FILE: caFile,
+			NIFI_URL: ' https://nifi:8443 ', NIFI_USERNAME: 'admin', NIFI_PASSWORD: ' keeps its spaces ', NIFI_VERIFY_TLS: 'Yes', NIFI_CA_FILE: caFile, LOCALHOST_ADDRESS: 'host.docker.internal',
 			TRUST_PROXY: 'true', PASSWORD: 'for llm.md',
 		})).toEqual({
 			port: 8088, host: '127.0.0.1', dataDir: '/srv/data', analysisTtlMs: 5_400_000, maxParallelAnalyses: 4, trustProxy: true,
-			nifi: { url: 'https://nifi:8443', username: 'admin', password: ' keeps its spaces ', verifyTls: true, caFile },
+			nifi: { url: 'https://nifi:8443', username: 'admin', password: ' keeps its spaces ', verifyTls: true, caFile, localhostAddress: 'host.docker.internal' },
 			llmUpdatePassword: 'for llm.md',
 		});
 	});

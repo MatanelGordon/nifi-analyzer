@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { createNiFiClient, type NiFiClient } from '../nifi/client.js';
+import { createNiFiClient, type NiFiClient, type NiFiClientOptions } from '../nifi/client.js';
 import type { NiFiInfo } from '../nifi/model.js';
 import { getInfo } from '../nifi/reads.js';
 import type { SignInRequest } from '../shared/api.js';
@@ -30,14 +30,17 @@ interface Session { readonly connection: SignedIn; readonly lastUsedAt: number }
 const SESSION_IDLE_MS = 12 * 3_600_000;
 const SWEEP_INTERVAL_MS = 10 * 60_000;
 
-/** Signs in to NiFi. `caFile` belongs to the server, so it is not part of the request. */
-export async function openConnection(request: SignInRequest, caFile: string | undefined): Promise<Connection> {
-	const client = createNiFiClient({ ...request, caFile });
+/** What the person who runs the server decides, so it is not part of the request. */
+export type ConnectionSettings = Pick<NiFiClientOptions, 'caFile' | 'localhostAddress'>;
+
+/** Signs in to NiFi. */
+export async function openConnection(request: SignInRequest, { caFile, localhostAddress }: ConnectionSettings): Promise<Connection> {
+	const client = createNiFiClient({ ...request, caFile, localhostAddress });
 	await client.login();
 	return { owner: JSON.stringify([client.url, client.username]), client, nifi: await getInfo(client) };
 }
 
-export function createConnectionRegistry({ caFile }: { readonly caFile: string | undefined }): ConnectionRegistry {
+export function createConnectionRegistry(settings: ConnectionSettings): ConnectionRegistry {
 	const sessions = new Map<string, Session>();
 	const isIdle = (session: Session): boolean => Date.now() - session.lastUsedAt > SESSION_IDLE_MS;
 	// Nobody comes back with a forgotten cookie, so without this the password would stay in memory.
@@ -48,7 +51,7 @@ export function createConnectionRegistry({ caFile }: { readonly caFile: string |
 
 	return {
 		async signIn(request) {
-			const connection = { ...await openConnection(request, caFile), key: randomUUID() };
+			const connection = { ...await openConnection(request, settings), key: randomUUID() };
 			const sessionId = randomBytes(32).toString('base64url');
 			sessions.set(sessionId, { connection, lastUsedAt: Date.now() });
 			return { sessionId, connection };

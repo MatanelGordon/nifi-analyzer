@@ -1,6 +1,8 @@
+import { lookup } from 'node:dns';
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import type { LookupFunction } from 'node:net';
 import axios, { AxiosError, type AxiosInstance, type AxiosResponse } from 'axios';
 import { fromNetworkError, fromResponse, isRejectedHost, isTransient, looksLikeHtml, NiFiError, notNiFi, redirected, rejectedHost, tooSlow } from './errors.js';
 import { createLimiter } from './limiter.js';
@@ -14,6 +16,8 @@ export interface NiFiClientOptions {
 	/** Off by default: most NiFi servers inside a company use a self-signed certificate. */
 	readonly verifyTls?: boolean | undefined;
 	readonly caFile?: string | undefined;
+	/** Where `localhost` leads. In a container it is the container, and not the computer the person means. */
+	readonly localhostAddress?: string | undefined;
 	readonly timeoutMs?: number | undefined;
 	readonly maxConcurrentRequests?: number | undefined;
 	/** Waits between attempts of a failed read. Its length is the number of retries. */
@@ -189,12 +193,13 @@ export function createNiFiClient(options: NiFiClientOptions): NiFiClient {
 
 function createTransport(url: string, options: NiFiClientOptions): AxiosInstance {
 	const verify = options.verifyTls ?? Boolean(options.caFile);
+	const agent = { keepAlive: true, ...(options.localhostAddress && { lookup: leadLocalhostTo(options.localhostAddress) }) };
 	return axios.create({
 		baseURL: `${url}/nifi-api`,
 		timeout: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-		httpAgent: new http.Agent({ keepAlive: true }),
+		httpAgent: new http.Agent(agent),
 		httpsAgent: new https.Agent({
-			keepAlive: true,
+			...agent,
 			rejectUnauthorized: verify,
 			...(options.caFile && { ca: readFileSync(options.caFile) }),
 		}),
@@ -206,6 +211,11 @@ function createTransport(url: string, options: NiFiClientOptions): AxiosInstance
 		maxBodyLength: Infinity,
 		maxContentLength: MAX_ANSWER_BYTES,
 	});
+}
+
+/** Only the connection goes elsewhere. The request still says `localhost`, because NiFi refuses names it does not know. */
+function leadLocalhostTo(address: string): LookupFunction {
+	return (hostname, options, callback) => lookup(hostname === 'localhost' ? address : hostname, options, callback);
 }
 
 function unwrap<T>(response: AxiosResponse<T>, host: string): T {

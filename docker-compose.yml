@@ -16,6 +16,8 @@ services:
       NIFI_PASSWORD: ${NIFI_PASSWORD:-}
       NIFI_VERIFY_TLS: ${NIFI_VERIFY_TLS:-}
       NIFI_CA_FILE: ${NIFI_CA_FILE:-}
+      # A NiFi on this same computer is found at https://localhost:8443, as in the browser.
+      LOCALHOST_ADDRESS: ${LOCALHOST_ADDRESS:-host.docker.internal}
       ANALYSIS_TTL_HOURS: ${ANALYSIS_TTL_HOURS:-}
       MAX_PARALLEL_ANALYSES: ${MAX_PARALLEL_ANALYSES:-}
       TRUST_PROXY: ${TRUST_PROXY:-}
@@ -24,7 +26,7 @@ services:
       - analyses:/data
       # For NIFI_CA_FILE=/certs/ca.pem
       # - ./certs:/certs:ro
-    # Finds a NiFi that runs on this same machine, at https://host.docker.internal:8443
+    # Gives this computer a name inside the container. Docker Desktop does that by itself, Linux does not.
     extra_hosts:
       - "host.docker.internal:host-gateway"
 

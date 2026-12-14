@@ -30,6 +30,7 @@ const environment = z.object({
 	NIFI_PASSWORD: z.string().optional(),
 	NIFI_VERIFY_TLS: flag.optional(),
 	NIFI_CA_FILE: text.optional(),
+	LOCALHOST_ADDRESS: text.optional(),
 	TRUST_PROXY: flag.default(false),
 	/** Allows `POST /update-llm`. The endpoint is off without it. */
 	PASSWORD: text.optional(),
@@ -49,6 +50,7 @@ export interface AppConfig {
 		readonly password: string | undefined;
 		readonly verifyTls: boolean;
 		readonly caFile: string | undefined;
+		readonly localhostAddress: string | undefined;
 	};
 	readonly llmUpdatePassword: string | undefined;
 }
@@ -82,6 +84,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 			// Whoever provides a certificate file wants it to be used.
 			verifyTls: values.NIFI_VERIFY_TLS ?? (values.NIFI_CA_FILE !== undefined),
 			caFile: values.NIFI_CA_FILE,
+			localhostAddress: values.LOCALHOST_ADDRESS,
 		},
 		llmUpdatePassword: values.PASSWORD,
 	};
