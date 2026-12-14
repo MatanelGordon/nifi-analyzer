@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useSyncExternalStore } from 'react';
 import { useStored } from './use-stored.js';
 
 type Choice = 'system' | 'light' | 'dark';
@@ -13,7 +13,8 @@ export function useTheme(): { readonly theme: 'light' | 'dark'; readonly toggle:
 	}, () => systemDark.matches);
 	const theme = choice === 'system' ? (isSystemDark ? 'dark' : 'light') : choice;
 
-	useEffect(() => {
+	// Before the first paint, so a dark page never flashes light.
+	useLayoutEffect(() => {
 		document.documentElement.dataset.theme = theme;
 	}, [theme]);
 

@@ -52,7 +52,7 @@ function Findings({ findings, processors }: { readonly findings: readonly Findin
 					<div className="finding-head">
 						<SeverityLabel severity={finding.severity} />
 						<h3>{finding.title}</h3>
-						<a className="button small" {...showOnCanvas(finding.component.groupId, finding.connectionId ?? finding.component.id)}><Icon name="locate" size={13} />Show on canvas</a>
+						<a className="button small" aria-label={`Show on canvas: ${finding.component.name}`} {...showOnCanvas(finding.component.groupId, finding.connectionId ?? finding.component.id)}><Icon name="locate" size={13} />Show on canvas</a>
 					</div>
 					<p>{finding.detail}</p>
 					<p className="finding-advice"><strong>Try</strong> {finding.advice}</p>

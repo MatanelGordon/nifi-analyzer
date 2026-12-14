@@ -130,7 +130,7 @@ browser in light and dark themes, work committed on `dev`, nothing pushed.
 ## Risks and unknowns
 
 - Version differences in the registry and parameter APIs → settled by the e2e run.
-- NiFi's order of provenance results → checked against real NiFi before paging.
+- NiFi's order of provenance results → see the amendment on paging.
 - Work image architecture unknown → build `linux/amd64` by default, allow override.
 
 ## Decisions
@@ -139,3 +139,18 @@ browser in light and dark themes, work committed on `dev`, nothing pushed.
 - ADR-0002 — provenance keys
 
 ## Amendments
+
+- 2026-12-14 — Paging of provenance: the first version assumed that a full page holds the
+  newest events. NiFi 1.28, 2.2 and a cluster return the oldest ones, so everything beyond
+  the first page was lost. `src/nifi/provenance.ts` now walks the time line backwards in
+  spans and only trusts pages that are not full.
+- 2026-12-14 — The SQL console runs in a child process (`src/analysis/sql-process.mjs`), because
+  SQLite cannot be interrupted from the same thread. `scripts/copy-assets.mjs` copies it to `dist`.
+- 2026-12-14 — Waiting times are measured through ports and funnels, not only between
+  processors that are connected directly (`findings.ts`, `examples.ts`, `llm.md`).
+- 2026-12-14 — A plan may contain steps that only become possible through earlier steps, such
+  as stop and start. They are checked when it is their turn, and the approval says so.
+- 2026-12-14 — Arrows drawn by the MCP server get bends like in NiFi's own page: a loop for a
+  component connected to itself, a detour beside an arrow that is already there.
+- 2026-12-14 — Added to the file map: `test/support/**` (fake NiFi and fixtures) and
+  `web/test/**` (pure logic of the page). The pages are called “Changes” and “Connect AI”.

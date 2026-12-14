@@ -4,7 +4,7 @@ export default defineConfig({
 	test: {
 		environment: 'node',
 		include: ['test/**/*.test.ts', 'web/test/**/*.test.ts'],
-		exclude: [...configDefaults.exclude, 'test/e2e/**'],
+		exclude: [...configDefaults.exclude, 'test/e2e/**', 'test/browser/**'],
 		// The request log and the messages of expected failures only matter when a test breaks.
 		silent: 'passed-only',
 		coverage: {
