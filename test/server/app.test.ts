@@ -31,7 +31,7 @@ describe('the server', () => {
 		const browser = (await startApp(resources, { NIFI_URL: 'https://nifi.example:8443', NIFI_VERIFY_TLS: 'true', ANALYSIS_TTL_HOURS: '2' })).browser();
 		expect((await browser.get('/app')).body).toEqual({
 			version: expect.stringMatching(/^\d+\.\d+\.\d+/), defaultUrl: 'https://nifi.example:8443', verifyTlsByDefault: true,
-			defaultProvenanceEvents: 10_000, maxProvenanceEvents: 1_000_000, analysisTtlHours: 2, approval: 'web',
+			defaultProvenanceEvents: 10_000, maxProvenanceEvents: 1_000_000, analysisTtlHours: 2,
 		});
 	});
 

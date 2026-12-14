@@ -6,7 +6,7 @@ is first turned into a *change request* that describes its effect in plain words
 and nothing is sent to NiFi until a person approves it. Approval comes from the MCP
 client's own prompt (elicitation) when it has one, and otherwise from the web UI.
 
-**Status:** accepted
+**Status:** moved to the NiFi MCP server, see [ADR-0003](0003-mcp-server-in-its-own-repository.md)
 
 ## Considered options
 

@@ -11,16 +11,16 @@ export default defineConfig({
 			provider: 'v8',
 			include: ['src/**/*.{ts,mjs}'],
 			exclude: [
-				// Types only, nothing to run.
+				// Types or exports only, nothing to run.
+				'src/index.ts',
 				'src/nifi/dto.ts',
 				'src/nifi/model.ts',
 				'src/shared/api.ts',
 				// These run as programs of their own. Tests start them as child processes
-				// (test/server/programs.test.ts, test/mcp/stdio.test.ts, test/analysis/sql.test.ts),
+				// (test/server/programs.test.ts, test/analysis/sql.test.ts),
 				// where v8 coverage of this process does not reach.
 				'src/cli.ts',
 				'src/server/index.ts',
-				'src/mcp/stdio.ts',
 				'src/analysis/sql-process.mjs',
 				// The same for threads (test/analysis/thread.test.ts).
 				'src/analysis/thread-entry.ts',

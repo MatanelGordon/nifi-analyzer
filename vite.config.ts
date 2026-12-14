@@ -16,6 +16,6 @@ export default defineConfig({
 	},
 	server: {
 		port: 5173,
-		proxy: Object.fromEntries(['/api', '/mcp', '/llm.md'].map(path => [path, SERVER])),
+		proxy: Object.fromEntries(['/api', '/llm.md'].map(path => [path, SERVER])),
 	},
 });

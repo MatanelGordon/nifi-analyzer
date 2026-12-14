@@ -64,7 +64,7 @@ describe.skipIf(!hasOpenSsl)('a self-signed certificate', () => {
 	it('is checked against NIFI_CA_FILE without also setting NIFI_VERIFY_TLS', async () => {
 		const [trusted, impostor] = [await startSecureNiFi('localhost'), await startSecureNiFi('localhost')];
 		const config = loadConfig({ NIFI_CA_FILE: trusted.certificate });
-		const signIn = createConnectionRegistry(config).signIn({ url: impostor.url, username: '', password: '', verifyTls: config.nifi.verifyTls });
+		const signIn = createConnectionRegistry(config.nifi).signIn({ url: impostor.url, username: '', password: '', verifyTls: config.nifi.verifyTls });
 		expect(await failureOf(signIn)).toMatchObject({ kind: 'certificate' });
 	});
 });

@@ -5,6 +5,7 @@ import { NiFiError } from './errors.js';
  *
  *   https://host:8443/nifi/?processGroupId=x  ->  https://host:8443
  *   https://proxy/team-a/nifi/#/process-groups ->  https://proxy/team-a
+ *   https://proxy/nifi/nifi/                   ->  https://proxy/nifi
  *   host:8443                                  ->  https://host:8443
  */
 export function normalizeNiFiUrl(input: string): string {
@@ -17,7 +18,7 @@ export function normalizeNiFiUrl(input: string): string {
 		throw new NiFiError('bad-request', 'The NiFi address must start with https:// or http://.');
 	}
 
-	const contextPath = url.pathname.replace(/\/nifi(-api)?(\/.*)?$/i, '').replace(/\/+$/, '');
+	const contextPath = url.pathname.replace(/^(.*)\/nifi(-api)?(\/.*)?$/i, '$1').replace(/\/+$/, '');
 	return `${url.protocol}//${url.host}${contextPath}`;
 }
 

@@ -16,8 +16,6 @@ export interface AppInfo {
 	readonly defaultProvenanceEvents: number;
 	readonly maxProvenanceEvents: number;
 	readonly analysisTtlHours: number;
-	/** Where changes are approved: only on this page (`web`), or also in the AI client (`auto`). */
-	readonly approval: 'web' | 'auto';
 }
 
 export interface SignInRequest { readonly url: string; readonly username: string; readonly password: string; readonly verifyTls: boolean }
@@ -153,33 +151,3 @@ export interface SqlResult {
 export interface TableInfo { readonly name: string; readonly rows: number; readonly columns: ReadonlyArray<{ readonly name: string; readonly type: string }> }
 export interface ExampleQuery { readonly title: string; readonly description: string; readonly sql: string }
 export interface QueryHelp { readonly tables: readonly TableInfo[]; readonly examples: readonly ExampleQuery[] }
-
-// --- Changes and AI access ---------------------------------------------------
-
-export type ChangeState = 'waiting' | 'rejected' | 'expired' | 'running' | 'done' | 'failed';
-
-export interface ChangeStepInfo {
-	/** One sentence in plain words, such as: Stop processor "Slow enrich" in NiFi Flow / Deliver. */
-	readonly summary: string;
-	readonly warnings: readonly string[];
-	readonly state: 'waiting' | 'running' | 'done' | 'failed' | 'skipped';
-	readonly result: string | null;
-}
-
-export interface ChangeRequest {
-	readonly id: string;
-	readonly state: ChangeState;
-	readonly reason: string | null;
-	/** Name the AI client gave itself. */
-	readonly requestedBy: string;
-	readonly steps: readonly ChangeStepInfo[];
-	readonly createdAt: number;
-	readonly expiresAt: number;
-	readonly decidedAt: number | null;
-	readonly decidedVia: 'web' | 'client' | null;
-	readonly finishedAt: number | null;
-	readonly error: string | null;
-}
-
-export interface McpTokenInfo { readonly active: boolean; readonly createdAt: number | null; readonly lastUsedAt: number | null; readonly readOnly: boolean }
-export interface NewMcpToken { readonly token: string }

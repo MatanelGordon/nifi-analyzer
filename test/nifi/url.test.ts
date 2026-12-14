@@ -23,6 +23,10 @@ describe('an address pasted from the browser', () => {
 		expect(normalizeNiFiUrl('https://proxy.example/team-a/')).toBe('https://proxy.example/team-a');
 	});
 
+	it('keeps a proxy path that is called “nifi” too', () => {
+		expect(normalizeNiFiUrl('https://proxy.example/nifi/nifi/')).toBe('https://proxy.example/nifi');
+	});
+
 	it('does not mistake a path that only starts with “nifi” for NiFi itself', () => {
 		expect(normalizeNiFiUrl('https://proxy.example/nifi-production/nifi/')).toBe('https://proxy.example/nifi-production');
 	});

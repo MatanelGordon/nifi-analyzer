@@ -1,7 +1,8 @@
 import type { AddressInfo } from 'node:net';
 import { loadConfig } from '../../src/config.js';
-import { createApp, type App } from '../../src/server/app.js';
+import { createApp } from '../../src/server/app.js';
 import { REQUEST_HEADER } from '../../src/server/http.js';
+import type { App } from '../../src/server/serve.js';
 import type { SessionInfo } from '../../src/shared/api.js';
 import type { Resources } from './cleanup.js';
 import { LOGIN } from './client.js';
@@ -25,12 +26,16 @@ export interface Browser {
 	readonly cookies: ReadonlyMap<string, string>;
 }
 
-export interface RunningApp { readonly url: string; readonly dataDir: string; readonly app: App; browser(): Browser }
+export interface RunningApp { readonly url: string; readonly dataDir: string; browser(): Browser }
 
 /** The whole application on a free port, set up from environment variables as in production. */
 export async function startApp(resources: Resources, env: Readonly<Record<string, string>> = {}): Promise<RunningApp> {
 	const dataDir = env.DATA_DIR ?? resources.tempDir();
-	const app = createApp(loadConfig({ DATA_DIR: dataDir, ...env }));
+	return { dataDir, ...await run(resources, createApp(loadConfig({ DATA_DIR: dataDir, ...env }))) };
+}
+
+/** Any app of this family, until the test ends. */
+export async function run(resources: Resources, app: App): Promise<Omit<RunningApp, 'dataDir'>> {
 	const server = app.express.listen(0, '127.0.0.1');
 	await new Promise(resolve => server.once('listening', resolve));
 	resources.defer(() => new Promise(resolve => {
@@ -39,7 +44,7 @@ export async function startApp(resources: Resources, env: Readonly<Record<string
 		server.closeAllConnections();
 	}));
 	const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-	return { url, dataDir, app, browser: () => createBrowser(url) };
+	return { url, browser: () => createBrowser(url) };
 }
 
 function createBrowser(origin: string): Browser {

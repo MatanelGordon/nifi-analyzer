@@ -7,10 +7,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createNiFiClient, type NiFiClient } from '../../src/nifi/client.js';
 import { eventKey, streamProvenance, type ProvenanceQuery } from '../../src/nifi/provenance.js';
-import type { AnalysisDetails, AnalysisInfo, AnalysisReport, ChangeRequest, SqlResult } from '../../src/shared/api.js';
+import type { AnalysisDetails, AnalysisInfo, AnalysisReport, GroupFlow, SqlResult } from '../../src/shared/api.js';
 import { startApp, type Browser, type RunningApp } from '../support/app.js';
 import { useResources } from '../support/cleanup.js';
-import { connectTo, type Ai } from '../support/mcp.js';
 import { eventually, openOwnGroup, type OwnGroup } from './own-group.js';
 import { TARGETS, type Target } from './seed.js';
 
@@ -21,7 +20,6 @@ describe.each(Object.values(TARGETS) as readonly Target[])('NiFi $name', target 
 	let own: OwnGroup;
 	let app: RunningApp;
 	let browser: Browser;
-	let ai: Ai;
 	let client: NiFiClient;
 
 	/** The limit counts on every node, so on a cluster the number of FlowFiles alone does not tell. */
@@ -29,7 +27,6 @@ describe.each(Object.values(TARGETS) as readonly Target[])('NiFi $name', target 
 		const { flow } = (await own.http.get(`/flow/process-groups/${own.seeded.deliverId}`)).data.processGroupFlow;
 		return flow.connections.find((connection: { component: { name: string } }) => connection.component.name === 'to enrich').status.aggregateSnapshot.percentUseCount as number;
 	};
-	const stateOf = async (id: string): Promise<string> => (await own.http.get(`/processors/${id}`)).data.component.state as string;
 
 	async function analyse(request: { readonly groupId?: string; readonly provenanceEvents: number }): Promise<string> {
 		const { id } = (await browser.post('/analyses', { groupId: own.id, ...request })).body as AnalysisInfo;
@@ -45,15 +42,6 @@ describe.each(Object.values(TARGETS) as readonly Target[])('NiFi $name', target 
 		expect({ status, body }).toMatchObject({ status: 200 });
 		return (body as SqlResult).rows;
 	};
-	/** Calls a tool, and answers the approval in the web page. */
-	async function decide(decision: 'approve' | 'reject', tool: string, input: Readonly<Record<string, unknown>>) {
-		const answer = ai.call(tool, input);
-		const refused = answer.then(result => { throw new Error(`No approval was asked for: ${result.text}`); });
-		const waiting = eventually('a change waits for approval', async () => ((await browser.get('/changes')).body as readonly ChangeRequest[]).find(change => change.state === 'waiting'));
-		const change = await Promise.race([waiting, refused]);
-		await browser.post(`/changes/${change.id}`, { decision });
-		return { change, ...await answer };
-	}
 
 	beforeAll(async () => {
 		own = await openOwnGroup(target);
@@ -63,8 +51,6 @@ describe.each(Object.values(TARGETS) as readonly Target[])('NiFi $name', target 
 		app = await startApp(resources);
 		browser = app.browser();
 		expect((await browser.post('/session', { ...login, verifyTls: false })).status).toBe(201);
-		const { token } = (await browser.post('/mcp-token')).body as { token: string };
-		ai = await connectTo(resources, app.url, token);
 
 		await eventually('the queue in front of the slow step is full', async () => await percentFull() >= 100);
 		// NiFi writes its first history entry after a minute.
@@ -156,42 +142,6 @@ describe.each(Object.values(TARGETS) as readonly Target[])('NiFi $name', target 
 		}
 	});
 
-	it('is changed by an AI client only after approval: a whole plan at once', async () => {
-		const steps = [
-			{ do: 'create_group', as: 'archive', name: 'Archive', parent: own.name },
-			{ do: 'import_flow', as: 'audit', flow: own.seeded.flowId, registry: own.registryName, bucket: own.seeded.bucketId, parent: '$archive', name: 'Audit of orders' },
-			{ do: 'create_port', as: 'door', direction: 'input', name: 'orders', group: '$archive' },
-			{ do: 'connect', from: '$door', to: '$audit' },
-			{ do: 'set_state', component: '$audit', action: 'start' },
-		];
-		const { change, text } = await decide('approve', 'nifi_apply_plan', { steps, reason: 'Keep a copy of every order' });
-		expect(change.steps.map(step => step.summary)).toEqual([
-			expect.stringMatching(/^Create process group “Archive” in process group “e2e /), expect.stringMatching(/^Import “audit-trail” version 1 .* as “Audit of orders”$/),
-			'Create input port “orders” in the new “Archive”', 'Connect the new “orders” to the new “Audit of orders”', 'Start everything in the new “Audit of orders”',
-		]);
-		expect(text).toMatch(/^Approved and done\./);
-
-		const inside = (await own.http.get(`/flow/process-groups/${own.id}`)).data.processGroupFlow.flow;
-		const archive = inside.processGroups.find((group: { component: { name: string } }) => group.component.name === 'Archive');
-		const { flow } = (await own.http.get(`/flow/process-groups/${archive.id}`)).data.processGroupFlow;
-		expect(flow.processGroups[0]).toMatchObject({ component: { name: 'Audit of orders', versionControlInformation: { flowName: 'audit-trail' } } });
-		expect(flow.processGroups[0].runningCount).toBeGreaterThan(0);
-		expect(flow.connections).toHaveLength(1);
-	});
-
-	it('is stopped and started by path, and left alone when the user says no', async () => {
-		const component = `${own.name} / Deliver / Slow enrich`;
-		const stop = { component, action: 'stop' };
-		expect((await decide('reject', 'nifi_set_state', stop)).text).toContain('The user rejected this.');
-		expect(await stateOf(own.seeded.slowId)).toBe('RUNNING');
-		// It is in the middle of a task, so this has to wait for the end of it.
-		expect((await decide('approve', 'nifi_set_state', stop)).text).toContain('is now stopped');
-		expect(await stateOf(own.seeded.slowId)).toBe('STOPPED');
-		expect((await decide('approve', 'nifi_set_state', { component: own.seeded.slowId, action: 'start' })).text).toContain('Approved and done.');
-		expect(await stateOf(own.seeded.slowId)).toBe('RUNNING');
-		expect(await ai.call('nifi_set_state', { component: `${own.name} / Billing / Call billing API`, action: 'start' })).toMatchObject({ isError: true, text: expect.stringContaining('cannot start until this is fixed') });
-	});
-
 	it('shows a property that consists of a blank as it is', async () => {
 		const { slowId, deliverId } = own.seeded;
 		const { data: slow } = await own.http.get(`/processors/${slowId}`);
@@ -200,15 +150,9 @@ describe.each(Object.values(TARGETS) as readonly Target[])('NiFi $name', target 
 			component: { name: 'Blank delimiter', type: slow.component.type, bundle: slow.component.bundle, position: { x: 600, y: 0 }, config: { properties: { 'Argument Delimiter': ' ' } } },
 		});
 		expect(created.data.component.config.properties['Argument Delimiter']).toBe(' ');
-		const { text } = await ai.call('nifi_show_component', { component: created.data.id });
-		expect(text).toContain('Argument Delimiter =  ');
-		expect(text).not.toContain('Argument Delimiter = ;');
+		const { processors } = (await browser.get(`/groups/${deliverId}`)).body as GroupFlow;
+		expect(processors.find(processor => processor.id === created.data.id)?.properties['Argument Delimiter']).toBe(' ');
 		await own.http.delete(`/processors/${created.data.id}?version=${created.data.revision.version}`);
-	});
-
-	it('reports the messages of a group with everything inside it', async () => {
-		expect((await ai.call('nifi_messages', { component: `${own.name} / Billing` })).text).toContain('Write invoice');
-		expect((await ai.call('nifi_messages', { component: own.name })).text).toContain('Write invoice');
 	});
 
 	describe.runIf(target.username)('signing in', () => {

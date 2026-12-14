@@ -34,9 +34,8 @@ async function freePort(): Promise<number> {
 describe('the server program', () => {
 	it('starts, answers, and stops when asked to', async () => {
 		const port = await freePort();
-		const server = startProgram(resources, SERVER, { env: { PORT: String(port), HOST: '127.0.0.1', DATA_DIR: resources.tempDir(), MCP_READ_ONLY: 'true' } });
+		const server = startProgram(resources, SERVER, { env: { PORT: String(port), HOST: '127.0.0.1', DATA_DIR: resources.tempDir() } });
 		await expect.poll(server.output, { timeout: 30_000 }).toContain(`is ready on http://localhost:${port}`);
-		expect(server.output()).toContain(`http://localhost:${port}/mcp (read-only)`);
 		expect((await fetch(`http://127.0.0.1:${port}/health`)).status).toBe(200);
 		server.process.kill('SIGTERM');
 		expect(await server.exit).toBe(0);

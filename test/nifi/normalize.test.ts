@@ -47,13 +47,13 @@ describe('a processor', () => {
 });
 
 describe('properties', () => {
-	it('never contain a secret, whether it is set, unset or added by the user', () => {
+	it('never contain a secret, but tell whether one is set', () => {
 		const properties = toProperties({
 			properties: { Password: 'hunter2', Token: null, 'my.secret': 'abc' },
 			descriptors: { Password: { sensitive: true }, Token: { propertyDescriptor: { sensitive: true } } },
 			sensitiveDynamicPropertyNames: ['my.secret'],
 		});
-		expect(properties).toEqual({ Password: SENSITIVE_PLACEHOLDER, Token: SENSITIVE_PLACEHOLDER, 'my.secret': SENSITIVE_PLACEHOLDER });
+		expect(properties).toEqual({ Password: SENSITIVE_PLACEHOLDER, Token: null, 'my.secret': SENSITIVE_PLACEHOLDER });
 	});
 
 	it('show the default where nothing is set, and null where there is none', () => {

@@ -102,24 +102,11 @@ describe('a session', () => {
 		const asTab = (key: string, method = 'GET', path = '/status') => browser.fetch(`/api${path}`, { method, headers: { 'x-nifi-analyzer': key } });
 
 		expect(await asTab(first.key)).toMatchObject({ status: 401, body: { kind: 'signed-out', error: expect.stringContaining('another tab') } });
-		expect(await asTab(first.key, 'POST', '/changes/some-change')).toMatchObject({ status: 401 });
+		expect(await asTab(first.key, 'POST', '/analyses')).toMatchObject({ status: 401 });
 		// Signing out in the old tab leaves the new one alone.
 		expect(await asTab(first.key, 'DELETE', '/session')).toMatchObject({ status: 204 });
 		expect(await asTab(second.key)).toMatchObject({ status: 200 });
 		expect((await browser.get('/session')).body).toEqual(second);
-	});
-
-	it('does not stay open because a forgotten tab keeps looking for changes', async () => {
-		const [nifi, app] = [await secured(), await startApp(resources)];
-		const browser = app.browser();
-		await browser.signIn(nifi);
-		const later = (hours: number) => vi.spyOn(Date, 'now').mockReturnValue(start + hours * 3_600_000);
-		const start = Date.now();
-		later(7);
-		expect((await browser.get('/changes')).status).toBe(200);
-		later(13);
-		expect((await browser.get('/changes')).status).toBe(401);
-		vi.restoreAllMocks();
 	});
 
 	it('ends when the user signs out, and the old cookie is worthless', async () => {
@@ -159,15 +146,15 @@ describe('a session', () => {
 		}
 	});
 
-	it.each(['/session', '/status', '/groups/root', '/processors/x/history', '/search?q=a', '/analyses', '/analyses/x', '/analyses/x/report', '/analyses/x/download', '/changes', '/mcp-token'])('is needed for %s', async path => {
+	it.each(['/session', '/status', '/groups/root', '/processors/x/history', '/search?q=a', '/analyses', '/analyses/x', '/analyses/x/report', '/analyses/x/download'])('is needed for %s', async path => {
 		const app = await startApp(resources);
 		expect(await app.browser().get(path)).toMatchObject({ status: 401, body: { kind: 'signed-out' } });
 	});
 
 	it('is needed to change anything', async () => {
 		const browser = (await startApp(resources)).browser();
-		const replies = [await browser.post('/analyses', {}), await browser.post('/analyses/x/query', { sql: 'SELECT 1' }), await browser.post('/changes/x', { decision: 'approve' }), await browser.post('/mcp-token'), await browser.delete('/analyses/x')];
-		expect(replies.map(reply => reply.status)).toEqual([401, 401, 401, 401, 401]);
+		const replies = [await browser.post('/analyses', {}), await browser.post('/analyses/x/query', { sql: 'SELECT 1' }), await browser.delete('/analyses/x')];
+		expect(replies.map(reply => reply.status)).toEqual([401, 401, 401]);
 	});
 });
 
@@ -177,7 +164,7 @@ describe('a request forged by another site', () => {
 		const browser = app.browser();
 		await browser.signIn(nifi);
 		const init = { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' };
-		for (const path of ['/api/analyses', '/api/changes/x', '/api/mcp-token', '/api/session']) {
+		for (const path of ['/api/analyses', '/api/analyses/x/query', '/api/session']) {
 			expect(await browser.fetch(path, init)).toMatchObject({ status: 403, body: { kind: 'invalid' } });
 		}
 		expect((await browser.fetch('/api/session', { method: 'DELETE' })).status).toBe(403);

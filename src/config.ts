@@ -10,7 +10,8 @@ export const APP_VERSION: string = JSON.parse(readFileSync(path.join(PROJECT_ROO
 export const DEFAULT_PROVENANCE_EVENTS = 10_000;
 export const MAX_PROVENANCE_EVENTS = 1_000_000;
 
-const flag = z.string().trim().toLowerCase().transform((value, context) => {
+/** A setting that is on or off. */
+export const flag = z.string().trim().toLowerCase().transform((value, context) => {
 	if (['true', '1', 'yes', 'on'].includes(value)) return true;
 	if (['false', '0', 'no', 'off'].includes(value)) return false;
 	context.addIssue({ code: 'custom', message: 'must be true or false' });
@@ -29,9 +30,6 @@ const environment = z.object({
 	NIFI_PASSWORD: z.string().optional(),
 	NIFI_VERIFY_TLS: flag.optional(),
 	NIFI_CA_FILE: text.optional(),
-	MCP_TOKEN: text.optional(),
-	MCP_READ_ONLY: flag.default(false),
-	MCP_APPROVAL: z.enum(['web', 'auto']).default('web'),
 	TRUST_PROXY: flag.default(false),
 	/** Allows `POST /update-llm`. The endpoint is off without it. */
 	PASSWORD: text.optional(),
@@ -52,27 +50,21 @@ export interface AppConfig {
 		readonly verifyTls: boolean;
 		readonly caFile: string | undefined;
 	};
-	readonly mcp: { readonly token: string | undefined; readonly readOnly: boolean; readonly approval: 'web' | 'auto' };
 	readonly llmUpdatePassword: string | undefined;
 }
 
-const MIN_TOKEN_LENGTH = 16;
-
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+/** Checks settings against a schema, and names every wrong one at once. */
+export function readSettings<T>(schema: z.ZodType<T>, env: NodeJS.ProcessEnv): T {
 	// Docker Compose passes variables that are not set as empty text.
 	const given = Object.fromEntries(Object.entries(env).filter(([, value]) => value?.trim()));
-	const parsed = environment.safeParse(given);
-	if (!parsed.success) {
-		const problems = parsed.error.issues.map(issue => `  ${issue.path.join('.')}: ${issue.message}`);
-		throw new Error(`Invalid settings:\n${problems.join('\n')}`);
-	}
-	const values = parsed.data;
-	if (values.MCP_TOKEN && values.MCP_TOKEN.length < MIN_TOKEN_LENGTH) {
-		throw new Error(`Invalid settings:\n  MCP_TOKEN: must have at least ${MIN_TOKEN_LENGTH} characters`);
-	}
-	if (values.MCP_TOKEN && !values.NIFI_URL) {
-		throw new Error('Invalid settings:\n  MCP_TOKEN: also needs NIFI_URL, NIFI_USERNAME and NIFI_PASSWORD');
-	}
+	const parsed = schema.safeParse(given);
+	if (parsed.success) return parsed.data;
+	const problems = parsed.error.issues.map(issue => `  ${issue.path.join('.')}: ${issue.message}`);
+	throw new Error(`Invalid settings:\n${problems.join('\n')}`);
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+	const values = readSettings(environment, env);
 	if (values.NIFI_CA_FILE && !existsSync(values.NIFI_CA_FILE)) {
 		throw new Error(`Invalid settings:\n  NIFI_CA_FILE: ${values.NIFI_CA_FILE} does not exist`);
 	}
@@ -91,12 +83,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 			verifyTls: values.NIFI_VERIFY_TLS ?? (values.NIFI_CA_FILE !== undefined),
 			caFile: values.NIFI_CA_FILE,
 		},
-		mcp: { token: values.MCP_TOKEN, readOnly: values.MCP_READ_ONLY, approval: values.MCP_APPROVAL },
 		llmUpdatePassword: values.PASSWORD,
 	};
 }
 
-function findProjectRoot(from: string): string {
+/** The nearest folder upwards that has a package.json. */
+export function findProjectRoot(from: string): string {
 	if (existsSync(path.join(from, 'package.json'))) return from;
 	const parent = path.dirname(from);
 	if (parent === from) throw new Error('package.json not found');

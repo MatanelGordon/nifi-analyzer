@@ -1,59 +1,50 @@
-import { Router } from 'express';
+import type { Router } from 'express';
 import { z } from 'zod';
 import { EXAMPLE_QUERIES } from '../analysis/examples.js';
 import type { JobManager } from '../analysis/jobs.js';
 import { readHistory } from '../analysis/report.js';
 import { runQuery } from '../analysis/sql.js';
-import type { ApprovalStore } from '../changes/approvals.js';
 import { APP_VERSION, DEFAULT_PROVENANCE_EVENTS, MAX_PROVENANCE_EVENTS, type AppConfig } from '../config.js';
-import type { McpEndpoint } from '../mcp/http.js';
 import { getCluster, getFlowStatus, getGroupFlow, getStatusHistory, searchFlow } from '../nifi/reads.js';
 import type {
-	AnalysisDetails, AnalysisInfo, AnalysisReport, AppInfo, ChangeRequest, GroupFlow, LiveStatus, McpTokenInfo,
-	NewMcpToken, QueryHelp, SearchHit, SessionInfo, SqlResult, StatusPoint,
+	AnalysisDetails, AnalysisInfo, AnalysisReport, AppInfo, GroupFlow, LiveStatus, QueryHelp, SearchHit, SqlResult, StatusPoint,
 } from '../shared/api.js';
-import type { ConnectionRegistry, SignedIn } from './connections.js';
-import { abortWithClient, clearSessionCookie, createSessionLookup, HttpError, isForSession, param, parse, requireOwnHeader, sessionCookie, setSessionCookie } from './http.js';
-import { rateLimit } from './rate-limit.js';
+import type { ConnectionRegistry } from './connections.js';
+import { abortWithClient, HttpError, param, parse, type Signed } from './http.js';
+import { createSignedApi } from './signed-api.js';
 
 export interface ApiServices {
 	readonly config: AppConfig;
 	readonly connections: ConnectionRegistry;
 	readonly jobs: JobManager;
-	readonly approvals: ApprovalStore;
-	readonly mcp: McpEndpoint;
 }
 
-const SIGN_INS_PER_MINUTE = 10;
-const ONE_MINUTE_MS = 60_000;
+const SESSION_COOKIE = 'nifi_analyzer_session';
 /** The page asks again every few seconds, so it is better to say soon that NiFi hangs than to wait for it. */
 const LIVE = { timeoutMs: 10_000, retry: false };
 
-const signIn = z.object({
-	url: z.string().trim().min(1, 'Enter the address of your NiFi.').max(2000),
-	username: z.string().max(500).default(''),
-	password: z.string().max(5000).default(''),
-	verifyTls: z.boolean().default(false),
-});
 const analysisRequest = z.object({
 	groupId: z.string().trim().min(1).max(100).default('root'),
 	provenanceEvents: z.number().int().min(0).max(MAX_PROVENANCE_EVENTS).default(DEFAULT_PROVENANCE_EVENTS),
 	provenanceHours: z.number().positive().max(24 * 365).optional(),
 });
 const sqlRequest = z.object({ sql: z.string().max(50_000).trim().min(1, 'Enter a query.') });
-const decision = z.object({ decision: z.enum(['approve', 'reject']) });
 const searchQuery = z.object({ q: z.string().trim().min(1).max(200) });
 const logQuery = z.object({ after: z.coerce.number().int().min(0).default(0) });
 
-export function createApi({ config, connections, jobs, approvals, mcp }: ApiServices): Router {
-	const api = Router();
-	const signed = createSessionLookup(connections);
-	api.use(requireOwnHeader);
-	api.use((_req, res, next) => {
-		res.setHeader('Cache-Control', 'no-store');
-		next();
+export function createApi(services: ApiServices): Router {
+	return createSignedApi({
+		connections: services.connections,
+		cookieName: SESSION_COOKIE,
+		addRoutes(api, signed) {
+			addInfo(api, services.config);
+			addLiveFlow(api, signed);
+			addAnalyses(api, signed, services.jobs);
+		},
 	});
+}
 
+function addInfo(api: Router, config: AppConfig): void {
 	api.get('/app', (_req, res) => {
 		res.json({
 			version: APP_VERSION,
@@ -62,30 +53,11 @@ export function createApi({ config, connections, jobs, approvals, mcp }: ApiServ
 			defaultProvenanceEvents: DEFAULT_PROVENANCE_EVENTS,
 			maxProvenanceEvents: MAX_PROVENANCE_EVENTS,
 			analysisTtlHours: config.analysisTtlMs / 3_600_000,
-			approval: config.mcp.approval,
 		} satisfies AppInfo);
 	});
+}
 
-	// --- Session ---------------------------------------------------------------
-	const toSession = ({ key, client, nifi }: SignedIn): SessionInfo => ({ key, url: client.url, username: client.username, nifi });
-	api.post('/session', rateLimit(SIGN_INS_PER_MINUTE, ONE_MINUTE_MS), async (req, res) => {
-		const { sessionId, connection } = await connections.signIn(parse(signIn, req.body));
-		connections.signOut(sessionCookie(req));
-		setSessionCookie(req, res, sessionId);
-		res.status(201).json(toSession(connection));
-	});
-	api.get('/session', (req, res) => void res.json(toSession(signed(req))));
-	api.delete('/session', (req, res) => {
-		const session = connections.session(sessionCookie(req));
-		// An older tab signs itself out, not the newer sign-in of another tab.
-		if (!session || isForSession(req, session.key)) {
-			connections.signOut(sessionCookie(req));
-			clearSessionCookie(res);
-		}
-		res.status(204).end();
-	});
-
-	// --- Live flow ---------------------------------------------------------------
+function addLiveFlow(api: Router, signed: Signed): void {
 	api.get('/status', async (req, res) => {
 		const { client } = signed(req);
 		const options = { ...LIVE, signal: abortWithClient(res) };
@@ -105,8 +77,9 @@ export function createApi({ config, connections, jobs, approvals, mcp }: ApiServ
 		const hits: SearchHit[] = await searchFlow(signed(req).client, q, { signal: abortWithClient(res) });
 		res.json(hits);
 	});
+}
 
-	// --- Analyses ------------------------------------------------------------------
+function addAnalyses(api: Router, signed: Signed, jobs: JobManager): void {
 	const available = <T>(found: T | null): T => {
 		if (found === null) throw new HttpError(404, 'This analysis is not available any more. Run it again.');
 		return found;
@@ -148,35 +121,6 @@ export function createApi({ config, connections, jobs, approvals, mcp }: ApiServ
 		const details = jobs.get(owner, id);
 		res.download(filePath, downloadName(details?.summary?.groupName ?? 'flow', details?.createdAt ?? Date.now()), { dotfiles: 'allow' });
 	});
-
-	// --- Changes and AI access --------------------------------------------------------
-	// The page asks for this even in a hidden tab, so it must not keep a forgotten session open.
-	api.get('/changes', (req, res) => void res.json(approvals.list(signed(req, { isUse: false }).owner) satisfies ChangeRequest[]));
-	api.post('/changes/:id', (req, res) => {
-		const { owner } = signed(req);
-		const id = param(req, 'id');
-		if (!approvals.decide(owner, id, parse(decision, req.body).decision, 'web')) {
-			throw new HttpError(409, 'This change was already decided or has expired.');
-		}
-		res.json(approvals.get(owner, id));
-	});
-	api.get('/mcp-token', (req, res) => void res.json(connections.mcpTokenInfo(signed(req).owner) satisfies McpTokenInfo));
-	api.post('/mcp-token', (req, res) => {
-		const connection = signed(req);
-		mcp.disconnect(connection.owner);
-		res.status(201).json({ token: connections.createMcpToken(connection) } satisfies NewMcpToken);
-	});
-	api.delete('/mcp-token', (req, res) => {
-		const { owner } = signed(req);
-		connections.revokeMcpToken(owner);
-		mcp.disconnect(owner);
-		res.status(204).end();
-	});
-
-	api.use((_req, _res) => {
-		throw new HttpError(404, 'There is nothing at this address.');
-	});
-	return api;
 }
 
 /** `nifi-deliver-2026-12-14-1905.db` */

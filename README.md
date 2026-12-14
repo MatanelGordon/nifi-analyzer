@@ -7,7 +7,8 @@ Find out why an Apache NiFi flow is slow or failing. Works with NiFi 1.x and 2.x
 - **See the flow** the way NiFi draws it, with live counters, and with the problems marked on the canvas.
 - **Analyze it.** One click reads the flow, its history and its provenance events, and names the problems: which processor holds up a chain of full queues, what is overloaded, what is invalid, what fails.
 - **Query it.** Every analysis is a SQLite database. Query it in the browser, or download it for DB Browser, DataGrip or Superset.
-- **Let an AI client operate it.** A built-in MCP server lets Claude and other clients read the flow in plain words and ask to change it. Nothing in NiFi changes until a person approves.
+
+It only reads. To let an AI client such as Claude explore a flow and change it with your approval, use the [NiFi MCP server](https://github.com/MatanelGordon/Apache-Nifi-MCP), which is built on this project.
 
 ## Start
 
@@ -49,31 +50,6 @@ pnpm build
 pnpm start
 ```
 
-## Connect an AI client
-
-1. Open **Connect AI** in the app and create a key.
-2. Copy the settings for your client. For Claude Code it is one command:
-
-   ```bash
-   claude mcp add --transport http nifi http://localhost:3000/mcp --header "Authorization: Bearer YOUR_KEY"
-   ```
-
-3. Ask something: “Why is my flow slow?”
-
-For a client that can only start programs, use `docker exec -i -e NIFI_MCP_TOKEN=YOUR_KEY nifi-analyzer nifi-mcp`.
-
-| It can do this on its own | It has to ask first |
-|---|---|
-| Find components by name, read their settings, state and errors | Start, stop, enable and disable processors, ports, process groups and controller services |
-| Read queues, throughput, history and messages | Create process groups and ports |
-| Follow a FlowFile through the flow | Import a flow from a NiFi Registry bucket |
-| Run an analysis and query it | Draw connections between processors, ports, funnels and process groups |
-| List buckets, flows and versions | Several of these as one plan, approved once |
-
-**How approval works.** The client shows you the change and asks, if it supports that (MCP elicitation). Otherwise the request waits on the **Changes** page of the app, for 15 minutes. If something changed in NiFi in the meantime, the step fails instead of overwriting it. Set `MCP_APPROVAL=web` to always approve in the app, or `MCP_READ_ONLY=true` to switch changes off.
-
-It cannot delete components, empty queues or edit properties. Every key acts as the NiFi user who created it, so NiFi's own permissions apply. Every request and decision is written to the server's log.
-
 ## Settings
 
 All are environment variables, and all are optional.
@@ -86,15 +62,15 @@ All are environment variables, and all are optional.
 | `NIFI_CA_FILE` | | Certificate file of your own authority. Switches the check on |
 | `DATA_DIR` | `./data`, in Docker `/data` | Where analyses are kept |
 | `ANALYSIS_TTL_HOURS` | `24` | Analyses are deleted this long after they finish |
-| `MAX_PARALLEL_ANALYSES` | `2` | More wait their turn |
-| `MCP_APPROVAL` | `auto` | `web` approves changes only in the app |
-| `MCP_READ_ONLY` | `false` | AI clients cannot ask for changes |
-| `MCP_TOKEN` | | A fixed key, at least 16 characters, that survives restarts. It acts as `NIFI_USERNAME` with `NIFI_PASSWORD` at `NIFI_URL`. To approve its changes in the app, sign in as that same user |
+| `MAX_PARALLEL_ANALYSES` | `2` | More wait their turn. One person can have 3 waiting or running |
+| `TRUST_PROXY` | `false` | Set to `true` behind a proxy, so that the app believes its `X-Forwarded-For` and `X-Forwarded-Proto` |
 | `PASSWORD` | | Allows replacing `llm.md` with `POST /update-llm?password=…`. Off without it |
 
-The app itself speaks plain HTTP. If others reach it over a network, put it behind a proxy with HTTPS, because people type their NiFi password into it.
+The app itself speaks plain HTTP. If others reach it over a network, put it behind a proxy with HTTPS and set `TRUST_PROXY=true`, because people type their NiFi password into it.
 
-Passwords and keys are only kept in memory. After a restart, people sign in again and create a new key.
+Passwords are only kept in memory. After a restart, people sign in again.
+
+An analysis stores at most 500,000 provenance events. Use a smaller process group or fewer events per processor to see more of one part. The app connects to NiFi directly and ignores `HTTP_PROXY` and `HTTPS_PROXY`.
 
 ## From the command line
 
@@ -116,6 +92,7 @@ Tables from version 1 keep their names and columns. One thing is different: `pro
 |---|---|
 | “refused the connection” | Wrong port, or `localhost` from inside Docker. See [Start](#start) |
 | “refuses requests addressed to” | NiFi only answers to names it knows. Use the name you use in the browser, or add this one to `nifi.web.proxy.host` in `nifi.properties` |
+| “sends visitors on to” | NiFi is at another address. Enter that one instead |
 | “did not accept this username and password” | Use the login of NiFi's own sign-in page. Certificates and single sign-on are not supported |
 | “may not read provenance” | Your NiFi user needs the policies *query provenance* and *view provenance*. The rest of the analysis still completes |
 | Parts under “Could not be read” | NiFi refused or failed on those components. Everything else is complete |
@@ -126,6 +103,7 @@ Tables from version 1 keep their names and columns. One thing is different: `pro
 pnpm dev             # server on 3000, web page with live reload on 5173
 pnpm test            # unit and integration tests, with a simulated NiFi
 pnpm test:coverage
+pnpm test:browser      # drives the page in a real Chrome or Edge
 pnpm typecheck
 ```
 
@@ -148,11 +126,10 @@ docker compose -f test/e2e/docker-compose.yml --profile '*' down -v
 
 | Folder | What is in it |
 |---|---|
-| `src/nifi` | Everything that talks to NiFi. `mutations.ts` is the only file that can change it |
+| `src/nifi` | Everything that talks to NiFi |
 | `src/analysis` | Reads a flow into SQLite, looks for problems, runs queries |
-| `src/changes` | Plans changes, waits for approval, carries them out |
-| `src/mcp` | Tools for AI clients |
 | `src/server` | Web server, sign-in and JSON API |
+| `src/index.ts` | What other projects can use, such as the NiFi MCP server |
 | `web` | The web page (React) |
 | `.adr` | Decisions, and why they were made |
 

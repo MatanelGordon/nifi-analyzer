@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getBulletins, getCluster, getControllerServices, getFlowStatus, getGroupFlow, getInfo, getStatusHistory, searchFlow } from '../../src/nifi/reads.js';
+import { getBulletins, getCluster, getFlowStatus, getGroupFlow, getInfo, getStatusHistory, searchFlow } from '../../src/nifi/reads.js';
 import { useResources } from '../support/cleanup.js';
 import { clientFor, failureOf } from '../support/client.js';
 import { addSampleFlow } from '../support/sample-flow.js';
@@ -65,18 +65,6 @@ describe('details', () => {
 		expect(await getBulletins(client, { limit: 10, sourceId: failingId })).toMatchObject([{ level: 'ERROR', sourceName: 'Write invoice' }]);
 	});
 
-	it('include controller services and who uses them', async () => {
-		const nifi = await resources.nifi();
-		const { deliverId } = addSampleFlow(nifi);
-		nifi.flow.addService({ name: 'Hidden', readable: true, groupId: deliverId, validationErrors: ['URL is required'] });
-		const services = await getControllerServices(clientFor(nifi), 'root', { includeAncestors: true, includeDescendants: true });
-		expect(services).toMatchObject([
-			{ name: 'Orders database', type: 'DBCPConnectionPool', state: 'ENABLED', usedBy: [{ name: 'Tag order', state: 'RUNNING' }] },
-			{ name: 'Hidden', state: 'DISABLED', validationErrors: ['URL is required'] },
-		]);
-		expect(await getControllerServices(clientFor(nifi), 'root', { includeAncestors: true, includeDescendants: false })).toHaveLength(1);
-	});
-
 	it('include search results of every kind, with the group they are in', async () => {
 		const nifi = await resources.nifi();
 		addSampleFlow(nifi);
@@ -96,7 +84,6 @@ describe('details', () => {
 		expect(await getFlowStatus(client)).toMatchObject({ running: 0 });
 		expect(await searchFlow(client, 'x')).toEqual([]);
 		expect(await getBulletins(client, { limit: 1 })).toEqual([]);
-		expect(await getControllerServices(client, 'root', { includeAncestors: true, includeDescendants: true })).toEqual([]);
 	});
 
 	it('send names with special characters safely in the address', async () => {

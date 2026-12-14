@@ -22,7 +22,7 @@ const PATIENCE_AFTER_CANCEL_MS = 10_000;
 /**
  * Runs an analysis in a thread of its own. Writing to the database, creating its indexes and
  * reading the report block the thread they run in, for minutes when there are many events.
- * In the main thread that would stop the page, approvals and other users.
+ * In the main thread that would stop the page for everybody.
  */
 export const analyzeInThread: AnalysisRunner = (task, progress, signal) => new Promise((resolve, reject) => {
 	const worker = new Worker(ENTRY, {

@@ -43,11 +43,10 @@ describe('the web page', () => {
 		expect([status, headers.get('cache-control')]).toEqual([200, 'public, max-age=31536000, immutable']);
 	});
 
-	it('does not stand in for missing files, the API or the AI endpoint', async () => {
+	it('does not stand in for missing files or the API', async () => {
 		const browser = await installedIn(withPage());
 		expect((await browser.fetch('/assets/index-old.js')).status).toBe(404);
 		expect((await browser.fetch('/api/nope')).headers.get('content-type')).toContain('json');
-		expect((await browser.fetch('/mcp')).status).toBe(401);
 		expect(JSON.stringify((await browser.fetch('/..%2f..%2fsecret.txt')).body)).not.toContain('"secret"');
 	});
 

@@ -6,7 +6,6 @@ import { describeError, NiFiError, type NiFiErrorKind } from '../nifi/errors.js'
 import type { ApiError } from '../shared/api.js';
 import type { ConnectionRegistry, SignedIn } from './connections.js';
 
-const SESSION_COOKIE = 'nifi_analyzer_session';
 /**
  * Other sites cannot add this header, so together with the cookie rules it stops forged requests.
  * Its value is the key of the session the page belongs to, or `1` when it does not say.
@@ -35,24 +34,29 @@ const STATUS_BY_KIND: Readonly<Record<NiFiErrorKind, number>> = {
 	cancelled: 499,
 };
 
-export function sessionCookie(req: Request): string | undefined {
-	const pairs = (req.headers.cookie ?? '').split(';').map(pair => pair.trim().split('='));
-	return pairs.find(([name]) => name === SESSION_COOKIE)?.[1];
+export interface SessionCookie {
+	read(req: Request): string | undefined;
+	set(req: Request, res: Response, sessionId: string): void;
+	clear(res: Response): void;
 }
 
-export function setSessionCookie(req: Request, res: Response, sessionId: string): void {
-	res.cookie(SESSION_COOKIE, sessionId, { httpOnly: true, sameSite: 'strict', secure: req.secure, path: '/' });
-}
-
-export function clearSessionCookie(res: Response): void {
-	res.clearCookie(SESSION_COOKIE, { path: '/' });
+/** Browsers share cookies between all ports of a host, so every app needs a name of its own. */
+export function createSessionCookie(name: string): SessionCookie {
+	return {
+		read(req) {
+			const pairs = (req.headers.cookie ?? '').split(';').map(pair => pair.trim().split('='));
+			return pairs.find(([key]) => key === name)?.[1];
+		},
+		set: (req, res, sessionId) => void res.cookie(name, sessionId, { httpOnly: true, sameSite: 'strict', secure: req.secure, path: '/' }),
+		clear: res => void res.clearCookie(name, { path: '/' }),
+	};
 }
 
 export type Signed = (req: Request, options?: { readonly isUse?: boolean }) => SignedIn;
 
-export function createSessionLookup(connections: ConnectionRegistry): Signed {
+export function createSessionLookup(connections: ConnectionRegistry, cookie: SessionCookie): Signed {
 	return (req, options) => {
-		const connection = connections.session(sessionCookie(req), options);
+		const connection = connections.session(cookie.read(req), options);
 		if (!connection) throw new HttpError(401, 'Please sign in again.', 'signed-out');
 		if (!isForSession(req, connection.key)) {
 			throw new HttpError(401, 'This browser has signed in again in another tab. Reload the page to continue there.', 'signed-out');

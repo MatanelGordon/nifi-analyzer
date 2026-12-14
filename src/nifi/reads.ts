@@ -1,7 +1,6 @@
 import { SMALL_ANSWER_BYTES, type NiFiClient, type RequestOptions } from './client.js';
 import type { BulletinEntityDto, GroupFlowResponse, StatusHistoryResponse } from './dto.js';
 import { NiFiError, notNiFi } from './errors.js';
-import { mapLimit } from './limiter.js';
 import type { Bulletin, ClusterInfo, FlowStatus, GroupFlow, NiFiInfo, SearchHit, StatusHistory } from './model.js';
 import { toBulletins, toGroupFlow, toStatusHistory } from './normalize.js';
 
@@ -63,19 +62,6 @@ export async function getBulletins(
 	return toBulletins(bulletinBoard?.bulletins);
 }
 
-const MAX_BULLETINS = 1000;
-const MAX_PARALLEL_READS = 6;
-
-/** Messages of a group and of everything inside it. NiFi's own filter only knows the group right around a component. */
-export async function getBulletinsWithin(client: NiFiClient, groupId: string, limit: number): Promise<Bulletin[]> {
-	const all = await getBulletins(client, { limit: MAX_BULLETINS });
-	const places = [...new Set(all.flatMap(bulletin => bulletin.groupId ?? []))];
-	const isInside = await mapLimit(places, MAX_PARALLEL_READS, async place =>
-		place === groupId || (await getGroupFlow(client, place).catch(() => null))?.path.some(crumb => crumb.id === groupId) === true);
-	const inside = new Set(places.filter((_, i) => isInside[i]));
-	return all.filter(bulletin => bulletin.groupId !== null && inside.has(bulletin.groupId)).slice(-limit);
-}
-
 const SEARCH_KINDS = [
 	['processorResults', 'PROCESSOR'],
 	['processGroupResults', 'PROCESS_GROUP'],
@@ -111,54 +97,4 @@ export async function searchFlow(client: NiFiClient, text: string, options?: Rea
 		groupName: hit.parentGroup?.name ?? null,
 		matches: hit.matches ?? [],
 	})));
-}
-
-export interface ControllerService {
-	readonly id: string;
-	readonly name: string;
-	readonly type: string;
-	readonly groupId: string | null;
-	readonly state: string;
-	readonly validationErrors: readonly string[];
-	readonly usedBy: ReadonlyArray<{ readonly id: string; readonly name: string; readonly state: string }>;
-}
-
-interface ControllerServiceDto {
-	readonly id?: string;
-	readonly parentGroupId?: string;
-	readonly component?: {
-		readonly name?: string; readonly type?: string; readonly state?: string; readonly parentGroupId?: string;
-		readonly validationErrors?: readonly string[];
-		readonly referencingComponents?: ReadonlyArray<{ readonly id?: string; readonly component?: { readonly name?: string; readonly state?: string } }>;
-	};
-}
-
-export async function getControllerServices(
-	client: NiFiClient,
-	groupId: string,
-	scope: { readonly includeAncestors: boolean; readonly includeDescendants: boolean },
-	options?: ReadOptions
-): Promise<ControllerService[]> {
-	const { controllerServices = [] } = await client.get<{ controllerServices?: ControllerServiceDto[] }>(
-		`/flow/process-groups/${encodeURIComponent(groupId)}/controller-services`,
-		{ ...options, query: { includeAncestorGroups: scope.includeAncestors, includeDescendantGroups: scope.includeDescendants } }
-	);
-	return controllerServices.map(toControllerService);
-}
-
-function toControllerService(entity: ControllerServiceDto): ControllerService {
-	const { component } = entity;
-	return {
-		id: entity.id ?? '',
-		name: component?.name ?? 'No permission to view',
-		type: component?.type?.split('.').at(-1) ?? 'Unknown',
-		groupId: component?.parentGroupId ?? entity.parentGroupId ?? null,
-		state: component?.state ?? 'UNKNOWN',
-		validationErrors: component?.validationErrors ?? [],
-		usedBy: (component?.referencingComponents ?? []).map(r => ({
-			id: r.id ?? '',
-			name: r.component?.name ?? 'No permission to view',
-			state: r.component?.state ?? 'UNKNOWN',
-		})),
-	};
 }

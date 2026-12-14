@@ -17,10 +17,7 @@ WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json llm.md ./
-# Lets an AI client that can only start programs use: docker exec -i <container> nifi-mcp
-RUN chmod +x dist/app/mcp/stdio.js \
-	&& ln -s /app/dist/app/mcp/stdio.js /usr/local/bin/nifi-mcp \
-	&& mkdir /data && chown node:node /data
+RUN mkdir /data && chown node:node /data
 USER node
 VOLUME /data
 EXPOSE 3000

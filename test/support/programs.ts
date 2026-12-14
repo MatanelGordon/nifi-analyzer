@@ -15,8 +15,8 @@ export interface Program {
 }
 
 /** Starts a source file as its own process, with only the given settings. */
-export function startProgram(resources: Resources, file: string, options: { readonly args?: readonly string[]; readonly env?: Readonly<Record<string, string>> } = {}): Program {
-	const child = spawn(process.execPath, ['--import', TSX, path.join(PROJECT_ROOT, file), ...options.args ?? []], {
+export function startProgram(resources: Resources, file: string, options: { readonly root?: string; readonly args?: readonly string[]; readonly env?: Readonly<Record<string, string>> } = {}): Program {
+	const child = spawn(process.execPath, ['--import', TSX, path.join(options.root ?? PROJECT_ROOT, file), ...options.args ?? []], {
 		cwd: resources.tempDir(),
 		env: { PATH: process.env.PATH, HOME: process.env.HOME, ...options.env },
 	});

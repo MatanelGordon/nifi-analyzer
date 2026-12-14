@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { SqlError } from '../../src/analysis/sql.js';
 import { NiFiError, type NiFiErrorKind } from '../../src/nifi/errors.js';
-import { abortWithClient, handleError, HttpError, param, parse, sessionCookie } from '../../src/server/http.js';
+import { abortWithClient, handleError, HttpError, createSessionCookie, param, parse } from '../../src/server/http.js';
 
 /** What the browser gets for an error. */
 function answerTo(error: unknown): { readonly status: number; readonly body: unknown } {
@@ -50,7 +50,7 @@ describe('an error on the way to the browser', () => {
 });
 
 describe('reading a request', () => {
-	const cookies = (cookie?: string): string | undefined => sessionCookie({ headers: { cookie } } as Request);
+	const cookies = (cookie?: string): string | undefined => createSessionCookie('nifi_analyzer_session').read({ headers: { cookie } } as Request);
 
 	it('finds the session among other cookies', () => {
 		expect(cookies('theme=dark; nifi_analyzer_session=abc-_1; other=x=y')).toBe('abc-_1');

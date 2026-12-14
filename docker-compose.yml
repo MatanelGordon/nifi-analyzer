@@ -19,9 +19,6 @@ services:
       ANALYSIS_TTL_HOURS: ${ANALYSIS_TTL_HOURS:-}
       MAX_PARALLEL_ANALYSES: ${MAX_PARALLEL_ANALYSES:-}
       TRUST_PROXY: ${TRUST_PROXY:-}
-      MCP_APPROVAL: ${MCP_APPROVAL:-}
-      MCP_READ_ONLY: ${MCP_READ_ONLY:-}
-      MCP_TOKEN: ${MCP_TOKEN:-}
       PASSWORD: ${PASSWORD:-}
     volumes:
       - analyses:/data
