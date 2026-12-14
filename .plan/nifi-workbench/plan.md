@@ -1,6 +1,6 @@
 # Plan: nifi-workbench
 
-**Status:** executing
+**Status:** complete
 **Created:** 2026-12-14   **Base branch:** dev (from feat/restore-provenance)
 
 ## Goal
@@ -158,3 +158,6 @@ browser in light and dark themes, work committed on `dev`, nothing pushed.
 - 2026-12-14 — Goal 3 left this repository (ADR-0003). `src/changes`, `src/mcp`, the pages “Changes”
   and “Connect AI” and their tests are now in Apache-Nifi-MCP, which uses this project as a git
   submodule. In return `src/index.ts` offers what it needs, and `web/src` has the parts both pages share.
+- 2026-12-15 — Answers from NiFi are converted field by field (`src/nifi/normalize-values.ts`). An odd
+  or missing field costs that field, not the component or the whole analysis, and components that
+  NiFi lists twice are stored once. `test/analysis/garbled-answers.test.ts` damages answers at random.
