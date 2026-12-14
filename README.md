@@ -68,7 +68,7 @@ All are environment variables, and all are optional.
 
 The app itself speaks plain HTTP. If others reach it over a network, put it behind a proxy with HTTPS and set `TRUST_PROXY=true`, because people type their NiFi password into it.
 
-Passwords are only kept in memory. After a restart, people sign in again.
+Passwords are only kept in memory. After a restart, people sign in again, and earlier analyses are gone. Download the ones you want to keep. Each person has their latest 20.
 
 An analysis stores at most 500,000 provenance events. Use a smaller process group or fewer events per processor to see more of one part. The app connects to NiFi directly and ignores `HTTP_PROXY` and `HTTPS_PROXY`.
 
@@ -103,8 +103,9 @@ Tables from version 1 keep their names and columns. One thing is different: `pro
 pnpm dev             # server on 3000, web page with live reload on 5173
 pnpm test            # unit and integration tests, with a simulated NiFi
 pnpm test:coverage
-pnpm test:browser      # drives the page in a real Chrome or Edge
+pnpm test:browser    # drives the page in a real Chrome or Edge
 pnpm typecheck
+pnpm build
 ```
 
 To try things against a real NiFi on your computer (Docker, about 2 GB of memory):
