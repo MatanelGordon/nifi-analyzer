@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { AppConfig } from '../config.js';
 import { createNiFiClient, REFUSED_LOGIN_PAUSE_MS, type NiFiClient } from '../nifi/client.js';
 import { NiFiError } from '../nifi/errors.js';
@@ -14,9 +14,15 @@ export interface Connection {
 	readonly nifi: NiFiInfo;
 }
 
+export interface SignedIn extends Connection {
+	/** Names the session without giving access to it. See `SessionInfo`. */
+	readonly key: string;
+}
+
 export interface ConnectionRegistry {
-	signIn(request: SignInRequest): Promise<{ readonly sessionId: string; readonly connection: Connection }>;
-	session(sessionId: string | undefined): Connection | null;
+	signIn(request: SignInRequest): Promise<{ readonly sessionId: string; readonly connection: SignedIn }>;
+	/** `isUse: false` looks without counting as activity, for what the page repeats by itself. */
+	session(sessionId: string | undefined, options?: { readonly isUse?: boolean }): SignedIn | null;
 	signOut(sessionId: string | undefined): void;
 	/** Replaces the token this user had before. */
 	createMcpToken(connection: Connection): string;
@@ -25,7 +31,7 @@ export interface ConnectionRegistry {
 	mcpConnection(token: string | undefined): Promise<Connection | null>;
 }
 
-interface Session { readonly connection: Connection; readonly lastUsedAt: number }
+interface Session { readonly connection: SignedIn; readonly lastUsedAt: number }
 interface McpAccess { readonly connection: Connection; readonly createdAt: number; readonly lastUsedAt: number | null }
 
 const SESSION_IDLE_MS = 12 * 3_600_000;
@@ -68,19 +74,19 @@ export function createConnectionRegistry(config: AppConfig): ConnectionRegistry 
 
 	return {
 		async signIn(request) {
-			const connection = await connect(request);
+			const connection = { ...await connect(request), key: randomUUID() };
 			const sessionId = randomBytes(32).toString('base64url');
 			sessions.set(sessionId, { connection, lastUsedAt: Date.now() });
 			return { sessionId, connection };
 		},
-		session(sessionId) {
+		session(sessionId, { isUse = true } = {}) {
 			const session = sessionId ? sessions.get(sessionId) : undefined;
 			if (!sessionId || !session) return null;
 			if (Date.now() - session.lastUsedAt > SESSION_IDLE_MS) {
 				sessions.delete(sessionId);
 				return null;
 			}
-			sessions.set(sessionId, { ...session, lastUsedAt: Date.now() });
+			if (isUse) sessions.set(sessionId, { ...session, lastUsedAt: Date.now() });
 			return session.connection;
 		},
 		signOut(sessionId) {

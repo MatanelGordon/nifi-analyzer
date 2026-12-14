@@ -5,9 +5,9 @@ import { mapLimit } from './limiter.js';
 import type { Bulletin, ClusterInfo, FlowStatus, GroupFlow, NiFiInfo, SearchHit, StatusHistory } from './model.js';
 import { toBulletins, toGroupFlow, toStatusHistory } from './normalize.js';
 
-type Signal = Pick<RequestOptions, 'signal'>;
+type ReadOptions = Omit<RequestOptions, 'query'>;
 
-export async function getInfo(client: NiFiClient, options?: Signal): Promise<NiFiInfo> {
+export async function getInfo(client: NiFiClient, options?: ReadOptions): Promise<NiFiInfo> {
 	const { about } = await client.get<{ about?: { version?: string; timezone?: string } }>('/flow/about', options).catch((error: unknown) => {
 		// Every NiFi has this address, so without it some other program answered.
 		throw error instanceof NiFiError && error.kind === 'not-found' ? notNiFi(new URL(client.url).host, error.status) : error;
@@ -16,7 +16,7 @@ export async function getInfo(client: NiFiClient, options?: Signal): Promise<NiF
 	return { version, majorVersion: Number.parseInt(version, 10) || 1, timezone: about?.timezone ?? 'UTC' };
 }
 
-export async function getCluster(client: NiFiClient, options?: Signal): Promise<ClusterInfo> {
+export async function getCluster(client: NiFiClient, options?: ReadOptions): Promise<ClusterInfo> {
 	const { clusterSummary } = await client.get<{
 		clusterSummary?: { clustered?: boolean; connectedNodeCount?: number; totalNodeCount?: number };
 	}>('/flow/cluster/summary', options);
@@ -27,7 +27,7 @@ export async function getCluster(client: NiFiClient, options?: Signal): Promise<
 	};
 }
 
-export async function getFlowStatus(client: NiFiClient, options?: Signal): Promise<FlowStatus> {
+export async function getFlowStatus(client: NiFiClient, options?: ReadOptions): Promise<FlowStatus> {
 	const { controllerStatus: s } = await client.get<{
 		controllerStatus?: {
 			activeThreadCount?: number; flowFilesQueued?: number; bytesQueued?: number;
@@ -46,18 +46,18 @@ export async function getFlowStatus(client: NiFiClient, options?: Signal): Promi
 }
 
 /** Everything directly inside one process group, with live numbers. `root` is accepted as an id. */
-export async function getGroupFlow(client: NiFiClient, groupId: string, options?: Signal): Promise<GroupFlow> {
+export async function getGroupFlow(client: NiFiClient, groupId: string, options?: ReadOptions): Promise<GroupFlow> {
 	return toGroupFlow(await client.get<GroupFlowResponse>(`/flow/process-groups/${encodeURIComponent(groupId)}`, options));
 }
 
-export async function getStatusHistory(client: NiFiClient, processorId: string, options?: Signal): Promise<StatusHistory> {
+export async function getStatusHistory(client: NiFiClient, processorId: string, options?: ReadOptions): Promise<StatusHistory> {
 	return toStatusHistory(await client.get<StatusHistoryResponse>(`/flow/processors/${encodeURIComponent(processorId)}/status/history`, options));
 }
 
 export async function getBulletins(
 	client: NiFiClient,
 	query: { readonly limit: number; readonly groupId?: string; readonly sourceId?: string },
-	options?: Signal
+	options?: ReadOptions
 ): Promise<Bulletin[]> {
 	const { bulletinBoard } = await client.get<{ bulletinBoard?: { bulletins?: BulletinEntityDto[] } }>('/flow/bulletin-board', { ...options, query });
 	return toBulletins(bulletinBoard?.bulletins);
@@ -98,7 +98,7 @@ interface SearchResultDto {
 }
 
 /** NiFi's own search. It matches names, ids, types, comments and property values. */
-export async function searchFlow(client: NiFiClient, text: string, options?: Signal): Promise<SearchHit[]> {
+export async function searchFlow(client: NiFiClient, text: string, options?: ReadOptions): Promise<SearchHit[]> {
 	const { searchResultsDTO = {} } = await client.get<{ searchResultsDTO?: Record<string, SearchResultDto[] | undefined> }>(
 		'/flow/search-results',
 		{ ...options, query: { q: text } }
@@ -137,7 +137,7 @@ export async function getControllerServices(
 	client: NiFiClient,
 	groupId: string,
 	scope: { readonly includeAncestors: boolean; readonly includeDescendants: boolean },
-	options?: Signal
+	options?: ReadOptions
 ): Promise<ControllerService[]> {
 	const { controllerServices = [] } = await client.get<{ controllerServices?: ControllerServiceDto[] }>(
 		`/flow/process-groups/${encodeURIComponent(groupId)}/controller-services`,

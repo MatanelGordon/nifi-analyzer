@@ -26,6 +26,8 @@ export interface RequestOptions {
 	readonly query?: Query;
 	readonly signal?: AbortSignal | undefined;
 	readonly timeoutMs?: number;
+	/** Whether to try again when NiFi is briefly unavailable. Without it, only reads are repeated. */
+	readonly retry?: boolean;
 }
 
 export interface NiFiClient {
@@ -136,8 +138,8 @@ export function createNiFiClient(options: NiFiClientOptions): NiFiClient {
 	}
 
 	async function request<T>(method: Method, path: string, body: unknown, options: RequestOptions = {}): Promise<T> {
-		// Only reads are repeated: a change may have happened even when its answer was lost.
-		const delays = method === 'GET' ? retryDelays : [];
+		// A change is not repeated by itself: it may have happened even when its answer was lost.
+		const delays = options.retry ?? method === 'GET' ? retryDelays : [];
 		for (let tries = 0; ; tries++) {
 			try {
 				return await limit(() => attempt<T>(method, path, body, options));

@@ -59,7 +59,7 @@ export function fromNetworkError(error: AxiosError, host: string): NiFiError {
 	if (CERTIFICATE_CODES.has(code)) {
 		return new NiFiError(
 			'certificate',
-			`The certificate of ${host} could not be verified (${code}). Allow self-signed certificates, or provide your CA file with NIFI_CA_FILE.`,
+			`The certificate of ${host} could not be verified (${code}). If you trust this server, switch off the certificate check, or provide your CA file with NIFI_CA_FILE.`,
 			undefined,
 			options
 		);

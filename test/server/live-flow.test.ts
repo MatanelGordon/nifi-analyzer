@@ -48,6 +48,15 @@ describe('the live flow', () => {
 		expect(await browser.get('/search?q=a')).toMatchObject({ status: 403, body: { kind: 'forbidden' } });
 	});
 
+	it('says soon that NiFi is in trouble, because the page asks again by itself', async () => {
+		const { nifi, browser } = await signedIn();
+		nifi.fail({ path: /process-groups\/root|flow\/status/, status: 503, body: 'Cluster is still voting' });
+		expect((await browser.get('/groups/root')).status).toBe(502);
+		expect((await browser.get('/status')).status).toBe(502);
+		expect(nifi.count('GET', /process-groups\/root/)).toBe(1);
+		expect(nifi.count('GET', /flow\/status/)).toBe(1);
+	});
+
 	it('does not let an id break out of its place in the address', async () => {
 		const { nifi, browser } = await signedIn();
 		const before = nifi.requests.length;

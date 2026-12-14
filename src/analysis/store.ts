@@ -7,6 +7,8 @@ import { INDEXES, TABLES, UNIQUE_EVENTS } from './schema.js';
 
 /** Stands for the whole cluster in `processors_status_history`. */
 export const TOTAL_NODE_ID = 'TOTAL';
+/** How NiFi writes that FlowFiles are kept for ever. */
+const NEVER_EXPIRES = '0 sec';
 
 export interface Issue {
 	readonly step: 'groups' | 'metrics' | 'bulletins' | 'provenance';
@@ -97,7 +99,7 @@ export function createStore(filePath: string): AnalysisStore {
 			connection.loadBalance ? 1 : 0, connection.loadBalance?.strategy ?? null,
 			connection.loadBalance?.partitionAttribute ?? null, connection.loadBalance?.compression ?? null,
 			connection.loadBalance?.status ?? null, connection.backPressureCount, connection.backPressureSize,
-			connection.expiration, connection.groupId, connection.relationships.join(', ') || null,
+			connection.expiration ?? NEVER_EXPIRES, connection.groupId, connection.relationships.join(', ') || null,
 			connection.queuedCount, connection.queuedBytes, connection.percentUsedCount, connection.percentUsedBytes
 		);
 	};

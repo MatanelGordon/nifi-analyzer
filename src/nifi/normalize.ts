@@ -172,7 +172,8 @@ export function toConnection(entity: ConnectionEntityDto, groupId: string): Conn
 		bends: (entity.bends ?? []).map(toPoint),
 		backPressureCount: component?.backPressureObjectThreshold ?? null,
 		backPressureSize: component?.backPressureDataSizeThreshold ?? null,
-		expiration: component?.flowFileExpiration ?? null,
+		// NiFi writes “never” as no time at all.
+		expiration: /^\s*0+\s/.test(component?.flowFileExpiration ?? '0 sec') ? null : component?.flowFileExpiration ?? null,
 		loadBalance: strategy && strategy !== 'DO_NOT_LOAD_BALANCE'
 			? {
 				strategy,

@@ -14,7 +14,7 @@ describe('signing in', () => {
 		const browser = app.browser();
 		const reply = await browser.signIn(nifi);
 		expect(reply.status).toBe(201);
-		expect(reply.body).toEqual({ url: nifi.url, username: 'admin', nifi: expect.objectContaining({ version: '1.28.0' }) });
+		expect(reply.body).toEqual({ key: expect.any(String), url: nifi.url, username: 'admin', nifi: expect.objectContaining({ version: '1.28.0' }) });
 		const [cookie] = reply.headers.getSetCookie();
 		expect(cookie).toMatch(/^nifi_analyzer_session=[\w-]{43}; Path=\/; HttpOnly; SameSite=Strict$/);
 		expect(await browser.get('/session')).toMatchObject({ status: 200, body: reply.body });
@@ -78,6 +78,35 @@ describe('signing in', () => {
 });
 
 describe('a session', () => {
+	it('of an older tab is not mixed up with a later sign-in in another tab', async () => {
+		const [dev, prod, app] = [await secured(), await secured(), await startApp(resources)];
+		const browser = app.browser();
+		const first = (await browser.signIn(dev)).body;
+		const second = (await browser.signIn(prod)).body;
+		expect(second.key).not.toBe(first.key);
+		const asTab = (key: string, method = 'GET', path = '/status') => browser.fetch(`/api${path}`, { method, headers: { 'x-nifi-analyzer': key } });
+
+		expect(await asTab(first.key)).toMatchObject({ status: 401, body: { kind: 'signed-out', error: expect.stringContaining('another tab') } });
+		expect(await asTab(first.key, 'POST', '/changes/some-change')).toMatchObject({ status: 401 });
+		// Signing out in the old tab leaves the new one alone.
+		expect(await asTab(first.key, 'DELETE', '/session')).toMatchObject({ status: 204 });
+		expect(await asTab(second.key)).toMatchObject({ status: 200 });
+		expect((await browser.get('/session')).body).toEqual(second);
+	});
+
+	it('does not stay open because a forgotten tab keeps looking for changes', async () => {
+		const [nifi, app] = [await secured(), await startApp(resources)];
+		const browser = app.browser();
+		await browser.signIn(nifi);
+		const later = (hours: number) => vi.spyOn(Date, 'now').mockReturnValue(start + hours * 3_600_000);
+		const start = Date.now();
+		later(7);
+		expect((await browser.get('/changes')).status).toBe(200);
+		later(13);
+		expect((await browser.get('/changes')).status).toBe(401);
+		vi.restoreAllMocks();
+	});
+
 	it('ends when the user signs out, and the old cookie is worthless', async () => {
 		const [nifi, app] = [await secured(), await startApp(resources)];
 		const browser = app.browser();

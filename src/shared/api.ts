@@ -16,11 +16,18 @@ export interface AppInfo {
 	readonly defaultProvenanceEvents: number;
 	readonly maxProvenanceEvents: number;
 	readonly analysisTtlHours: number;
+	/** Where changes are approved: only on this page (`web`), or also in the AI client (`auto`). */
+	readonly approval: 'web' | 'auto';
 }
 
 export interface SignInRequest { readonly url: string; readonly username: string; readonly password: string; readonly verifyTls: boolean }
 
 export interface SessionInfo {
+	/**
+	 * Names this sign-in, without giving access to it. The page sends it back with every request, so
+	 * that a tab never acts on a NiFi that another tab has signed in to since.
+	 */
+	readonly key: string;
 	readonly url: string;
 	readonly username: string;
 	readonly nifi: NiFiInfo;
@@ -91,6 +98,8 @@ export interface Finding {
 	/** What to try. */
 	readonly advice: string;
 	readonly component: ComponentRef;
+	/** The component's group and every group around it, inside the analysis. */
+	readonly groupIds: readonly string[];
 	/** The connection to highlight, when the finding is about a queue. */
 	readonly connectionId: string | null;
 }
@@ -126,8 +135,11 @@ export interface IssueRow { readonly step: string; readonly component: string | 
 export interface AnalysisReport {
 	readonly info: Readonly<Record<string, string | null>>;
 	readonly findings: readonly Finding[];
+	/** Busiest first. Very large flows are cut off, see `totals`. */
 	readonly processors: readonly ProcessorRow[];
+	/** Fullest first. Very large flows are cut off, see `totals`. */
 	readonly queues: readonly QueueRow[];
+	readonly totals: { readonly processors: number; readonly queues: number };
 	readonly issues: readonly IssueRow[];
 }
 

@@ -36,7 +36,7 @@ export function aConnection(from: string | Partial<Endpoint>, to: string | Parti
 	const [source, destination] = [anEnd(from), anEnd(to)];
 	return {
 		id: `${source.id}->${destination.id}`, readable: true, groupId: 'root-id', name: 'success', source, destination, relationships: ['success'], bends: [],
-		backPressureCount: 10_000, backPressureSize: '1 GB', expiration: '0 sec', loadBalance: null, queuedCount: 0, queuedBytes: 0,
+		backPressureCount: 10_000, backPressureSize: '1 GB', expiration: null, loadBalance: null, queuedCount: 0, queuedBytes: 0,
 		percentUsed: 0, percentUsedCount: 0, percentUsedBytes: 0,
 		...change,
 	};

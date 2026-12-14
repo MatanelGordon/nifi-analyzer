@@ -83,13 +83,13 @@ describe('events and messages', () => {
 });
 
 describe('the report of an analysis', () => {
-	const base: AnalysisReport = { info: { group_name: 'Deliver' }, findings: [], processors: [], queues: [], issues: [] };
+	const base: AnalysisReport = { info: { group_name: 'Deliver' }, findings: [], processors: [], queues: [], totals: { processors: 0, queues: 0 }, issues: [] };
 
 	it('lists findings with advice, the busiest processors, and what could not be read', () => {
 		const component = { id: 'p', name: 'Slow', type: 'InvokeHTTP', groupId: 'g', groupPath: 'NiFi Flow / Deliver' };
 		const text = report('analysis-1', {
 			...base,
-			findings: [{ id: 'f', severity: 'critical', kind: 'overloaded', title: 'Slow is busy', detail: '95%', advice: 'Add tasks', component, connectionId: null }],
+			findings: [{ id: 'f', severity: 'critical', kind: 'overloaded', title: 'Slow is busy', detail: '95%', advice: 'Add tasks', component, groupIds: ['g'], connectionId: null }],
 			processors: [{ ...component, status: 'Running', concurrentTasks: 1, tasks: 285, averageTaskMs: 1000, load: 0.95, inCount: 0, outCount: 0, bytesRead: 0, bytesWritten: 0, averageLineageMs: 0 }],
 			issues: [{ step: 'metrics', component: 'Audit', message: 'No access' }],
 		});

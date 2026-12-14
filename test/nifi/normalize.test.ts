@@ -97,6 +97,10 @@ describe('a process group', () => {
 });
 
 describe('a connection', () => {
+	it.each([['0 sec', null], ['00 days', null], [undefined, null], ['5 min', '5 min'], ['10 sec', '10 sec']])('that expires FlowFiles after %s is understood as %s', (flowFileExpiration, expected) => {
+		expect(toConnection({ id: 'c', component: { ...(flowFileExpiration && { flowFileExpiration }) } }, 'g').expiration).toBe(expected);
+	});
+
 	it('is named after its relationships when nobody named it', () => {
 		expect(toConnection({ id: 'c', component: { selectedRelationships: ['success', 'retry'] } }, 'g').name).toBe('success, retry');
 		expect(toConnection({ id: 'c', component: { name: '  ', selectedRelationships: ['success'] } }, 'g').name).toBe('success');

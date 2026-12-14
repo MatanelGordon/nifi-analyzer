@@ -3,11 +3,15 @@ import { z } from 'zod';
 import { SqlError } from '../analysis/sql.js';
 import { describeError, NiFiError, type NiFiErrorKind } from '../nifi/errors.js';
 import type { ApiError } from '../shared/api.js';
-import type { Connection, ConnectionRegistry } from './connections.js';
+import type { ConnectionRegistry, SignedIn } from './connections.js';
 
 const SESSION_COOKIE = 'nifi_analyzer_session';
-/** Other sites cannot add this header, so together with the cookie rules it stops forged requests. */
+/**
+ * Other sites cannot add this header, so together with the cookie rules it stops forged requests.
+ * Its value is the key of the session the page belongs to, or `1` when it does not say.
+ */
 export const REQUEST_HEADER = 'x-nifi-analyzer';
+const ANY_SESSION = '1';
 
 export class HttpError extends Error {
 	constructor(readonly status: number, message: string, readonly kind?: ApiError['kind']) {
@@ -43,14 +47,23 @@ export function clearSessionCookie(res: Response): void {
 	res.clearCookie(SESSION_COOKIE, { path: '/' });
 }
 
-export type Signed = (req: Request) => Connection;
+export type Signed = (req: Request, options?: { readonly isUse?: boolean }) => SignedIn;
 
 export function createSessionLookup(connections: ConnectionRegistry): Signed {
-	return req => {
-		const connection = connections.session(sessionCookie(req));
+	return (req, options) => {
+		const connection = connections.session(sessionCookie(req), options);
 		if (!connection) throw new HttpError(401, 'Please sign in again.', 'signed-out');
+		if (!isForSession(req, connection.key)) {
+			throw new HttpError(401, 'This browser has signed in again in another tab. Reload the page to continue there.', 'signed-out');
+		}
 		return connection;
 	};
+}
+
+/** The cookie belongs to the whole browser, so an older tab may be about another sign-in. */
+export function isForSession(req: Request, key: string): boolean {
+	const given = req.header(REQUEST_HEADER) ?? ANY_SESSION;
+	return given === ANY_SESSION || given === key;
 }
 
 export const requireOwnHeader: RequestHandler = (req, _res, next) => {
@@ -64,7 +77,12 @@ export function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 	const result = schema.safeParse(value);
 	if (result.success) return result.data;
 	const [issue] = result.error.issues;
-	throw new HttpError(400, issue ? `${issue.path.join('.') || 'Request'}: ${issue.message}` : 'Invalid request.', 'invalid');
+	throw new HttpError(400, issue ? describeIssue(issue) : 'Invalid request.', 'invalid');
+}
+
+/** Messages written for this app stand on their own. The ones of Zod need the name of the field. */
+function describeIssue({ path, message }: z.core.$ZodIssue): string {
+	return message.endsWith('.') ? message : `${path.join('.') || 'Request'}: ${message}`;
 }
 
 export function param(req: Request, name: string): string {

@@ -59,6 +59,7 @@ export function readQueueRows(db: Database.Database, limit: number): QueueRow[] 
 
 /** Problems worth a person's attention, worst first. */
 export function readFindings(db: Database.Database): Finding[] {
+	const groupsAround = readGroupsAround(db);
 	return [
 		...fullQueues(db),
 		...overloadedProcessors(db),
@@ -67,10 +68,21 @@ export function readFindings(db: Database.Database): Finding[] {
 		...unreadQueues(db),
 		...longWaits(db),
 		...unevenNodes(db),
-	].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
+	].map(finding => ({ ...finding, groupIds: groupsAround(finding.component.groupId) }))
+		.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
 }
 
-type ComponentColumns = Omit<ComponentRef, never>;
+/** Names can repeat, so the page needs the ids to tell which groups a finding is inside of. */
+function readGroupsAround(db: Database.Database): (groupId: string | null) => readonly string[] {
+	const parents = new Map(db.prepare<[], { id: string; parentId: string | null }>('SELECT id, parent_id AS parentId FROM process_groups').all()
+		.map(row => [row.id, row.parentId]));
+	const around = (id: string | null, inside: readonly string[]): readonly string[] =>
+		id === null || !parents.has(id) || inside.includes(id) ? inside : around(parents.get(id) ?? null, [...inside, id]);
+	return groupId => around(groupId, []);
+}
+
+type ComponentColumns = ComponentRef;
+type LocalFinding = Omit<Finding, 'groupIds'>;
 
 function toComponent({ id, name, type, groupId, groupPath }: ComponentColumns): ComponentRef {
 	return { id, name, type, groupId, groupPath };
@@ -89,7 +101,7 @@ interface FullQueue {
  * A full queue stops the step before it, which fills the queue before that, and so on.
  * Only the last step of such a chain needs work, so full queues are reported there.
  */
-function fullQueues(db: Database.Database): Finding[] {
+function fullQueues(db: Database.Database): LocalFinding[] {
 	const queues = db.prepare<[number], FullQueue>(`
 		SELECT c.id, s.id AS sourceId, s.name AS sourceName, c.destination_id AS destinationId, c.queued_count AS queued,
 			MAX(c.percent_used_count, c.percent_used_bytes) AS percent
@@ -122,7 +134,7 @@ function fullQueues(db: Database.Database): Finding[] {
 			advice: 'Give it more concurrent tasks, or find out what it waits for. Raising the queue limit only hides the problem.',
 			component: toComponent(component),
 			connectionId: fullest.id,
-		} satisfies Finding];
+		} satisfies LocalFinding];
 	});
 }
 
@@ -157,7 +169,7 @@ function blockedBefore(id: string, full: readonly FullQueue[]): string[] {
 	return [...names.values()];
 }
 
-function overloadedProcessors(db: Database.Database): Finding[] {
+function overloadedProcessors(db: Database.Database): LocalFinding[] {
 	const rows = db.prepare<[number, number], ProcessorRow>(`SELECT * FROM (${PROCESSOR_LOAD}) WHERE load >= ? ORDER BY load DESC LIMIT ?`).all(LOAD_WARNING, MAX_FINDINGS_PER_KIND);
 	return rows.map(row => ({
 		id: `overloaded:${row.id}`,
@@ -171,7 +183,7 @@ function overloadedProcessors(db: Database.Database): Finding[] {
 	}));
 }
 
-function failingComponents(db: Database.Database): Finding[] {
+function failingComponents(db: Database.Database): LocalFinding[] {
 	const rows = db.prepare<[number], ComponentColumns & { times: number; message: string }>(`
 		SELECT b.component_id AS id, IFNULL(p.name, IFNULL(b.component_name, 'Unknown')) AS name, IFNULL(p.type, '') AS type,
 			IFNULL(p.pg_id, b.pg_id) AS groupId, IFNULL(g.path, '') AS groupPath, COUNT(*) AS times,
@@ -193,7 +205,7 @@ function failingComponents(db: Database.Database): Finding[] {
 	}));
 }
 
-function invalidProcessors(db: Database.Database): Finding[] {
+function invalidProcessors(db: Database.Database): LocalFinding[] {
 	const rows = db.prepare<[number], ComponentColumns & { errors: string | null }>(`
 		SELECT ${COMPONENT}, p.validation_errors AS errors FROM processors_info p ${COMPONENT_JOIN}
 		WHERE p.run_status = 'Invalid' ORDER BY g.path, p.name LIMIT ?`).all(MAX_FINDINGS_PER_KIND);
@@ -209,7 +221,7 @@ function invalidProcessors(db: Database.Database): Finding[] {
 	}));
 }
 
-function unreadQueues(db: Database.Database): Finding[] {
+function unreadQueues(db: Database.Database): LocalFinding[] {
 	const rows = db.prepare<[number], ComponentColumns & { connectionId: string; queued: number; status: string }>(`
 		SELECT ${COMPONENT}, p.run_status AS status, MIN(c.id) AS connectionId, SUM(c.queued_count) AS queued
 		FROM processors_info p JOIN connections_info c ON c.destination_id = p.id ${COMPONENT_JOIN}
@@ -240,7 +252,7 @@ const HOPS = `
 	)`;
 
 /** FlowFiles that are much older after a step than before it have been waiting in between. */
-function longWaits(db: Database.Database): Finding[] {
+function longWaits(db: Database.Database): LocalFinding[] {
 	const rows = db.prepare<[number, number], ComponentColumns & { connectionId: string; source: string; wait: number }>(`
 		${HOPS}
 		SELECT ${COMPONENT}, MIN(hops.connection_id) AS connectionId, s.name AS source,
@@ -264,7 +276,7 @@ function longWaits(db: Database.Database): Finding[] {
 	}));
 }
 
-function unevenNodes(db: Database.Database): Finding[] {
+function unevenNodes(db: Database.Database): LocalFinding[] {
 	const rows = db.prepare<[number, number, number], ComponentColumns & { busiest: number; mean: number; address: string }>(`
 		WITH per_node AS (
 			SELECT h.processor_id, h.node_id, AVG(h.input_count) AS handled

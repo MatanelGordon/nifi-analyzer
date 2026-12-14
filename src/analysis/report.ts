@@ -3,7 +3,8 @@ import type { AnalysisReport, IssueRow, StatusPoint, TableInfo } from '../shared
 import { readFindings, readProcessorRows, readQueueRows } from './findings.js';
 import { TOTAL_NODE_ID } from './store.js';
 
-const MAX_ROWS = 200;
+/** More than any flow has in practice, so that only a runaway one is cut off. */
+const MAX_ROWS = 5000;
 
 function read<T>(filePath: string, work: (db: Database.Database) => T): T {
 	const db = new Database(filePath, { readonly: true, fileMustExist: true });
@@ -20,6 +21,10 @@ export function readReport(filePath: string): AnalysisReport {
 		findings: readFindings(db),
 		processors: readProcessorRows(db, MAX_ROWS),
 		queues: readQueueRows(db, MAX_ROWS),
+		totals: {
+			processors: countRows(db, 'processors_info'),
+			queues: countRows(db, 'connections_info'),
+		},
 		issues: db.prepare<[number], IssueRow>('SELECT step, component_name AS component, message FROM collection_issues ORDER BY id LIMIT ?').all(MAX_ROWS),
 	}));
 }
@@ -38,8 +43,12 @@ export function readTables(filePath: string): TableInfo[] {
 		const names = db.prepare<[], { name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid`).all();
 		return names.map(({ name }) => ({
 			name,
-			rows: db.prepare<[], { rows: number }>(`SELECT COUNT(*) AS rows FROM "${name}"`).get()?.rows ?? 0,
+			rows: countRows(db, name),
 			columns: db.prepare<[string], { name: string; type: string }>('SELECT name, type FROM pragma_table_info(?)').all(name),
 		}));
 	});
+}
+
+function countRows(db: Database.Database, table: string): number {
+	return db.prepare<[], { rows: number }>(`SELECT COUNT(*) AS rows FROM "${table}"`).get()?.rows ?? 0;
 }

@@ -148,6 +148,20 @@ describe('the list of findings', () => {
 		expect(findings.map(finding => finding.severity)).toEqual(['critical', 'warning']);
 	});
 
+	it('tells which groups a finding is inside of, also when groups share a name', () => {
+		const crumb = (id: string, name: string) => ({ id, name });
+		const findings = inDatabase(database(store => {
+			store.saveGroup(aFlow({ id: 'root', name: 'NiFi Flow', path: [crumb('root', 'NiFi Flow')] }));
+			for (const id of ['first', 'second']) {
+				store.saveGroup(aFlow({
+					id, name: 'Ingest', parentId: 'root', path: [crumb('root', 'NiFi Flow'), crumb(id, 'Ingest')],
+					processors: id === 'second' ? [aProcessor({ id: 'p', status: 'Invalid', groupId: id })] : [],
+				}));
+			}
+		}), readFindings);
+		expect(findings).toMatchObject([{ kind: 'invalid', groupIds: ['second', 'root'] }]);
+	});
+
 	it('is empty for an empty flow', () => {
 		expect(inDatabase(database(store => store.saveGroup(aFlow())), readFindings)).toEqual([]);
 	});
