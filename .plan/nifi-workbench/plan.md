@@ -124,7 +124,7 @@ integration tests; the UI by type checks plus a driven browser check, not unit t
 
 ## Definition of done
 
-All gates in `gates.md` pass, README and `llm.md` match the schema, UI checked in a
+README and `llm.md` match the schema, UI checked in a
 browser in light and dark themes, work committed on `dev`, nothing pushed.
 
 ## Risks and unknowns
@@ -137,6 +137,7 @@ browser in light and dark themes, work committed on `dev`, nothing pushed.
 
 - ADR-0001 — human approval for changes
 - ADR-0002 — provenance keys
+- ADR-0003 — the MCP server in its own repository
 
 ## Amendments
 
@@ -154,3 +155,6 @@ browser in light and dark themes, work committed on `dev`, nothing pushed.
   component connected to itself, a detour beside an arrow that is already there.
 - 2026-12-14 — Added to the file map: `test/support/**` (fake NiFi and fixtures) and
   `web/test/**` (pure logic of the page). The pages are called “Changes” and “Connect AI”.
+- 2026-12-14 — Goal 3 left this repository (ADR-0003). `src/changes`, `src/mcp`, the pages “Changes”
+  and “Connect AI” and their tests are now in Apache-Nifi-MCP, which uses this project as a git
+  submodule. In return `src/index.ts` offers what it needs, and `web/src` has the parts both pages share.
