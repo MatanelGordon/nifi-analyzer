@@ -16,6 +16,12 @@ const GAP_Y = 120;
 const COLUMNS = 4;
 const MAX_ROWS = 500;
 
+/** NiFi's own distances for an arrow that leads back to where it starts. */
+const LOOP_X = 117;
+const LOOP_Y = 25;
+/** Room for the label of one arrow, with its From, To and Name lines. */
+const LANE = { width: 248, height: 110 } as const;
+
 /** The first free spot on the canvas in reading order, so new components never cover others. */
 export function freePosition(flow: GroupFlow, kind: 'group' | 'port'): Point {
 	const size = SIZES[kind];
@@ -39,6 +45,55 @@ export function freePosition(flow: GroupFlow, kind: 'group' | 'port'): Point {
 	}
 	return { x: left, y: Math.max(...boxes.map(box => box.y + box.height)) + GAP_Y };
 }
+
+interface ArrowEnd { readonly id: string; readonly groupId: string }
+
+/**
+ * Where a new arrow has to bend, as NiFi's own page does it: a loop beside a component that
+ * is connected to itself, and a detour when another arrow already links the same two.
+ */
+export function bendsFor(flow: GroupFlow, source: ArrowEnd, destination: ArrowEnd): readonly Point[] {
+	const boxes = boxesById(flow);
+	const pairOf = (from: ArrowEnd, to: ArrowEnd): readonly (string | undefined)[] =>
+		[from, to].map(end => [end.id, end.groupId].find(id => boxes.has(id)));
+	const [from, to] = pairOf(source, destination);
+	const [start, end] = [boxes.get(from ?? ''), boxes.get(to ?? '')];
+	if (!start || !end) return [];
+	if (start === end) return loopBeside(start);
+
+	const key = [from, to].sort().join();
+	const taken = flow.connections
+		.filter(other => [...pairOf(other.source, other.destination)].sort().join() === key)
+		.map(other => other.bends[Math.floor((other.bends.length - 1) / 2)] ?? between(start, end));
+	const lanes = Array.from({ length: taken.length + 1 }, (_, index) => Math.ceil(index / 2) * (index % 2 === 1 ? 1 : -1));
+	const free = lanes.find(lane => !taken.some(point => isNear(point, between(start, end, lane)))) ?? 0;
+	return free === 0 ? [] : [between(start, end, free)];
+}
+
+function boxesById(flow: GroupFlow): ReadonlyMap<string, Box> {
+	const sized = (components: ReadonlyArray<{ readonly id: string; readonly position: Point }>, size: Size) =>
+		components.map(({ id, position }) => [id, { ...position, ...size }] as const);
+	return new Map([
+		...sized(flow.groups, SIZES.group), ...sized(flow.remoteGroups, SIZES.group), ...sized(flow.processors, SIZES.processor),
+		...sized(flow.ports, SIZES.port), ...sized(flow.funnels, SIZES.funnel),
+	]);
+}
+
+function loopBeside(box: Box): readonly Point[] {
+	const x = box.x + box.width + LOOP_X;
+	const middle = box.y + box.height / 2;
+	return [{ x, y: middle - LOOP_Y }, { x, y: middle + LOOP_Y }];
+}
+
+/** The middle between two boxes, or beside it: above and below a flat arrow, left and right of a steep one. */
+function between(a: Box, b: Box, lane = 0): Point {
+	const [from, to] = [a, b].map(box => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 })) as [Point, Point];
+	const middle = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+	const isFlat = Math.abs(to.x - from.x) >= Math.abs(to.y - from.y);
+	return isFlat ? { ...middle, y: middle.y + lane * LANE.height } : { ...middle, x: middle.x + lane * LANE.width };
+}
+
+const isNear = (a: Point, b: Point): boolean => Math.abs(a.x - b.x) < LANE.width / 2 && Math.abs(a.y - b.y) < LANE.height / 2;
 
 /** Counts the gap as part of the box, which leaves room for connection labels. */
 function overlaps(a: Box, b: Box): boolean {

@@ -1,5 +1,7 @@
 import type { NiFiClient } from '../nifi/client.js';
-import { getControllerServices, getGroupFlow, searchFlow, type SearchHit } from '../nifi/reads.js';
+import { mapLimit } from '../nifi/limiter.js';
+import type { SearchHit } from '../nifi/model.js';
+import { getControllerServices, getGroupFlow, searchFlow } from '../nifi/reads.js';
 
 export type ComponentKind = 'PROCESSOR' | 'PROCESS_GROUP' | 'INPUT_PORT' | 'OUTPUT_PORT' | 'FUNNEL' | 'CONTROLLER_SERVICE';
 
@@ -27,6 +29,7 @@ const KIND_NAMES: Readonly<Record<ComponentKind, string>> = {
 	CONTROLLER_SERVICE: 'controller service',
 };
 const MAX_CANDIDATES = 10;
+const MAX_PARALLEL_READS = 6;
 const MAX_LISTED_KINDS = 2;
 const PATH_SEPARATOR = /\s*\/\s*/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -58,7 +61,7 @@ export async function findComponent(client: NiFiClient, reference: string, kinds
 	const hits = UUID.test(text)
 		? (await search(client, text, kinds)).filter(hit => hit.id === text.toLowerCase())
 		: await searchByName(client, text, kinds);
-	const found = await Promise.all(hits.slice(0, MAX_CANDIDATES + 1).map(hit => locate(client, hit)));
+	const found = await mapLimit(hits, MAX_PARALLEL_READS, hit => locate(client, hit));
 	const matches = UUID.test(text) ? found : found.filter(component => matchesPath(component, text));
 
 	const [first, ...others] = matches;
@@ -72,9 +75,12 @@ export async function findComponent(client: NiFiClient, reference: string, kinds
 async function searchByName(client: NiFiClient, text: string, kinds: readonly ComponentKind[]): Promise<SearchHit[]> {
 	// A name may contain a slash itself, so try the whole text before reading it as a path.
 	const whole = (await search(client, text, kinds)).filter(hit => same(hit.name, text));
-	const last = text.split(PATH_SEPARATOR).at(-1) ?? text;
-	if (whole.length > 0 || last === text) return whole;
-	return (await search(client, last, kinds)).filter(hit => same(hit.name, last));
+	const parts = text.split(PATH_SEPARATOR);
+	const [group = '', last = text] = parts.slice(-2);
+	if (whole.length > 0 || parts.length === 1) return whole;
+	// Most flows have many processors with the same name, so leave out the ones in other groups early.
+	const isInGroup = (hit: SearchHit): boolean => hit.groupName === null || same(hit.groupName.split(PATH_SEPARATOR).at(-1) ?? '', group);
+	return (await search(client, last, kinds)).filter(hit => same(hit.name, last) && isInGroup(hit));
 }
 
 /** NiFi searches services by name only from some versions on, so they are looked up directly. */

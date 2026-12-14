@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import prompts from 'prompts';
 import yargs from 'yargs';
@@ -20,6 +20,11 @@ const argv = await yargs(hideBin(process.argv))
 	.option('provenance', { alias: 'p', type: 'number', describe: `Provenance events per processor, 0 for none (PROVENANCE_MAX_RESULTS). Default ${DEFAULT_PROVENANCE_EVENTS}` })
 	.option('hours', { type: 'number', describe: 'Only collect provenance from the last hours' })
 	.option('out', { alias: 'o', type: 'string', describe: 'File to write (DB_PATH). Default ./data/output.db' })
+	.check(({ provenance, hours }) => {
+		if (provenance !== undefined && !(Number.isInteger(provenance) && provenance >= 0)) throw new Error('--provenance must be a whole number, such as 10000.');
+		if (hours !== undefined && !(hours > 0)) throw new Error('--hours must be a number above 0.');
+		return true;
+	})
 	.strict()
 	.parse();
 
@@ -52,8 +57,10 @@ async function main(): Promise<void> {
 
 	const abort = new AbortController();
 	process.once('SIGINT', () => abort.abort());
-	const store = createStore(filePath);
 	const events = argv.provenance ?? provenanceFromEnvironment();
+	// The last good result stays until the new one is complete.
+	const unfinishedPath = `${filePath}.unfinished`;
+	const store = createStore(unfinishedPath);
 	const summary = await collect(client, store, {
 		groupId, signal: abort.signal, provenance: { maxEventsPerProcessor: events, sinceHours: argv.hours },
 	}, {
@@ -62,9 +69,11 @@ async function main(): Promise<void> {
 		onMessage: (level, text) => console.log(`  ${level === 'warning' ? 'Warning: ' : ''}${text}`),
 	}).catch((error: unknown) => {
 		store.abandon();
+		for (const suffix of ['', '-journal']) rmSync(`${unfinishedPath}${suffix}`, { force: true });
 		throw error;
 	});
 	store.finish();
+	renameSync(unfinishedPath, filePath);
 
 	console.log(`\n${summary.processors} processors, ${summary.connections} connections and ${summary.events} events saved to ${filePath}`);
 	const { findings } = readReport(filePath);
@@ -74,8 +83,11 @@ async function main(): Promise<void> {
 
 function provenanceFromEnvironment(): number {
 	if (process.env.PROVENANCE_ENABLED?.toLowerCase() === 'false') return 0;
-	const value = Number.parseInt(process.env.PROVENANCE_MAX_RESULTS ?? '', 10);
-	return Number.isFinite(value) && value >= 0 ? value : DEFAULT_PROVENANCE_EVENTS;
+	const text = process.env.PROVENANCE_MAX_RESULTS?.trim();
+	if (!text) return DEFAULT_PROVENANCE_EVENTS;
+	const value = Number(text);
+	if (!Number.isInteger(value) || value < 0) throw new Error(`PROVENANCE_MAX_RESULTS must be a whole number, not “${text}”.`);
+	return value;
 }
 
 async function askForGroup(client: NiFiClient): Promise<string> {

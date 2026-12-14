@@ -13,7 +13,7 @@ const url = process.env.NIFI_MCP_URL || `http://127.0.0.1:${process.env.PORT || 
 const token = process.env.NIFI_MCP_TOKEN || process.env.MCP_TOKEN;
 
 if (!token) {
-	console.error('Set NIFI_MCP_TOKEN to the token shown in NiFi Analyzer under AI access.');
+	console.error('Set NIFI_MCP_TOKEN to the key from NiFi Analyzer, page Connect AI.');
 	process.exit(1);
 }
 
@@ -21,10 +21,19 @@ const INTERNAL_ERROR = -32603;
 const local = new StdioServerTransport();
 const remote = new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } });
 let initializeId: string | number | undefined;
+/** Settles once NiFi Analyzer has opened the session. Anything sent earlier would be refused. */
+let opened: Promise<void> = Promise.resolve();
+
+const pass = (message: JSONRPCMessage): Promise<void> => {
+	if (!isInitializeRequest(message) || !isJSONRPCRequest(message)) return opened.then(() => remote.send(message));
+	initializeId = message.id;
+	const sent = remote.send(message);
+	opened = sent.catch(() => undefined);
+	return sent;
+};
 
 local.onmessage = message => {
-	if (isInitializeRequest(message) && isJSONRPCRequest(message)) initializeId = message.id;
-	remote.send(message).catch((error: unknown) => {
+	pass(message).catch((error: unknown) => {
 		console.error(`NiFi Analyzer at ${url}:`, describe(error));
 		// Without an answer the client would wait forever.
 		if (isJSONRPCRequest(message)) {

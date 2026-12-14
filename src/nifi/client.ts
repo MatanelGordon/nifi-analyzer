@@ -50,6 +50,8 @@ const DEFAULT_RETRY_DELAYS_MS = [500, 1500, 4000];
 const FALLBACK_TOKEN_LIFETIME_MS = 60 * 60_000;
 const RENEW_BEFORE_EXPIRY_MS = 60_000;
 const MAX_RETRY_AFTER_MS = 30_000;
+/** Many logins with a password that stopped working would lock the account in the company directory. */
+export const REFUSED_LOGIN_PAUSE_MS = 10 * 60_000;
 
 export function createNiFiClient(options: NiFiClientOptions): NiFiClient {
 	const url = normalizeNiFiUrl(options.url);
@@ -61,6 +63,7 @@ export function createNiFiClient(options: NiFiClientOptions): NiFiClient {
 	const limit = createLimiter(options.maxConcurrentRequests ?? DEFAULT_CONCURRENCY);
 
 	let auth: Promise<Auth> | null = null;
+	let refused: { readonly error: NiFiError; readonly until: number } | null = null;
 	// Keeps a load balancer sending us to the node that issued the token.
 	let stickyCookies: Readonly<Record<string, string>> = {};
 
@@ -95,6 +98,8 @@ export function createNiFiClient(options: NiFiClientOptions): NiFiClient {
 		if (response.status === 409) {
 			throw new NiFiError('credentials', 'This NiFi is not set up for username and password login.', 409);
 		}
+		// Some other program answers at this address.
+		if (response.status === 404) throw notNiFi(host, 404);
 		const token = unwrap(response, host);
 		if (typeof token !== 'string' || token.split('.').length !== 3) throw notNiFi(host);
 		return { kind: 'token', token, expiresAt: tokenExpiry(token) };
@@ -108,10 +113,12 @@ export function createNiFiClient(options: NiFiClientOptions): NiFiClient {
 			if (known.kind === 'none' || known.expiresAt - RENEW_BEFORE_EXPIRY_MS > Date.now()) return known;
 			if (auth === pending) auth = null;
 		}
+		if (refused && Date.now() < refused.until) throw refused.error;
 		const attempt = auth ?? authenticate();
 		auth = attempt;
-		attempt.catch(() => {
+		attempt.catch((error: unknown) => {
 			if (auth === attempt) auth = null;
+			if (error instanceof NiFiError && error.kind === 'credentials') refused = { error, until: Date.now() + REFUSED_LOGIN_PAUSE_MS };
 		});
 		return attempt;
 	}
@@ -181,8 +188,8 @@ function unwrap<T>(response: AxiosResponse<T>, host: string): T {
 	return data;
 }
 
-function notNiFi(host: string): NiFiError {
-	return new NiFiError('not-nifi', `${host} answered, but not like a NiFi API. Check the address, or whether a login page sits in front of NiFi.`);
+export function notNiFi(host: string, status?: number): NiFiError {
+	return new NiFiError('not-nifi', `${host} answered, but not like a NiFi API. Check the address, or whether a login page sits in front of NiFi.`, status);
 }
 
 function authHeader(auth: Auth): Record<string, string> {

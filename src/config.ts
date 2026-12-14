@@ -12,12 +12,11 @@ export const MAX_PROVENANCE_EVENTS = 1_000_000;
 
 const flag = z.string().trim().toLowerCase().transform((value, context) => {
 	if (['true', '1', 'yes', 'on'].includes(value)) return true;
-	if (['false', '0', 'no', 'off', ''].includes(value)) return false;
+	if (['false', '0', 'no', 'off'].includes(value)) return false;
 	context.addIssue({ code: 'custom', message: 'must be true or false' });
 	return z.NEVER;
 });
-/** Docker Compose passes unset variables as empty text. */
-const text = z.string().trim().transform(value => value || undefined);
+const text = z.string().trim();
 
 const environment = z.object({
 	PORT: z.coerce.number().int().min(0).max(65_535).default(3000),
@@ -28,7 +27,7 @@ const environment = z.object({
 	NIFI_URL: text.optional(),
 	NIFI_USERNAME: text.optional(),
 	NIFI_PASSWORD: z.string().optional(),
-	NIFI_VERIFY_TLS: flag.default(false),
+	NIFI_VERIFY_TLS: flag.optional(),
 	NIFI_CA_FILE: text.optional(),
 	MCP_TOKEN: text.optional(),
 	MCP_READ_ONLY: flag.default(false),
@@ -57,7 +56,9 @@ export interface AppConfig {
 const MIN_TOKEN_LENGTH = 16;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
-	const parsed = environment.safeParse(env);
+	// Docker Compose passes variables that are not set as empty text.
+	const given = Object.fromEntries(Object.entries(env).filter(([, value]) => value?.trim()));
+	const parsed = environment.safeParse(given);
 	if (!parsed.success) {
 		const problems = parsed.error.issues.map(issue => `  ${issue.path.join('.')}: ${issue.message}`);
 		throw new Error(`Invalid settings:\n${problems.join('\n')}`);
@@ -82,7 +83,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 			url: values.NIFI_URL,
 			username: values.NIFI_USERNAME,
 			password: values.NIFI_PASSWORD,
-			verifyTls: values.NIFI_VERIFY_TLS,
+			// Whoever provides a certificate file wants it to be used.
+			verifyTls: values.NIFI_VERIFY_TLS ?? (values.NIFI_CA_FILE !== undefined),
 			caFile: values.NIFI_CA_FILE,
 		},
 		mcp: { token: values.MCP_TOKEN, readOnly: values.MCP_READ_ONLY, approval: values.MCP_APPROVAL },

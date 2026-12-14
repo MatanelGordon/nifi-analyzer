@@ -7,6 +7,9 @@ import { ChangeError, describe, type Found } from './resolve.js';
 
 export type Action = 'start' | 'stop' | 'enable' | 'disable';
 
+/** Not possible in the state the component is in now. An earlier step of the same plan may change that. */
+export class StateError extends ChangeError {}
+
 export interface StatePlan {
 	readonly summary: string;
 	readonly warnings: readonly string[];
@@ -51,18 +54,18 @@ async function planRunnable(client: NiFiClient, component: Found, kind: Runnable
 
 	switch (action) {
 		case 'start':
-			if (status === 'Running') throw new ChangeError(`${capitalize(text)} is already running.`);
-			if (status === 'Disabled') throw new ChangeError(`${capitalize(text)} is disabled. Enable it first.`);
-			if (problems.length > 0) throw new ChangeError(`${capitalize(text)} cannot start until this is fixed:\n${problems.map(p => `- ${p}`).join('\n')}`);
+			if (status === 'Running') throw new StateError(`${capitalize(text)} is already running.`);
+			if (status === 'Disabled') throw new StateError(`${capitalize(text)} is disabled. Enable it first.`);
+			if (problems.length > 0) throw new StateError(`${capitalize(text)} cannot start until this is fixed:\n${problems.map(p => `- ${p}`).join('\n')}`);
 			return { summary: `Start ${text}`, warnings: [], run: () => set('RUNNING', now => now.status === 'Running') };
 		case 'stop':
-			if (status !== 'Running') throw new ChangeError(`${capitalize(text)} is not running (${status.toLowerCase()}).`);
+			if (status !== 'Running') throw new StateError(`${capitalize(text)} is not running (${status.toLowerCase()}).`);
 			return { summary: `Stop ${text}`, warnings: [], run: () => set('STOPPED', isStopped) };
 		case 'enable':
-			if (status !== 'Disabled') throw new ChangeError(`${capitalize(text)} is not disabled (${status.toLowerCase()}).`);
+			if (status !== 'Disabled') throw new StateError(`${capitalize(text)} is not disabled (${status.toLowerCase()}).`);
 			return { summary: `Enable ${text}`, warnings: ['It will be enabled but not started.'], run: () => set('STOPPED', now => now.status !== 'Disabled') };
 		case 'disable':
-			if (status === 'Disabled') throw new ChangeError(`${capitalize(text)} is already disabled.`);
+			if (status === 'Disabled') throw new StateError(`${capitalize(text)} is already disabled.`);
 			return {
 				summary: status === 'Running' ? `Stop and disable ${text}` : `Disable ${text}`,
 				warnings: [],
@@ -99,7 +102,7 @@ async function planGroup(client: NiFiClient, component: Found, action: Action): 
 	const counts = await readGroup(client, component.id);
 	const affected = { start: counts.stopped, stop: counts.running, enable: counts.disabled, disable: counts.stopped + counts.invalid }[action];
 	const current = `${counts.running} running, ${counts.stopped} stopped, ${counts.invalid} invalid, ${counts.disabled} disabled`;
-	if (affected === 0) throw new ChangeError(`There is nothing to ${action} in ${describe(component)} (${current}).`);
+	if (affected === 0) throw new StateError(`There is nothing to ${action} in ${describe(component)} (${current}).`);
 
 	const warnings = [
 		...(component.groupId === null ? ['This is the whole NiFi flow.'] : []),
@@ -147,13 +150,13 @@ async function planService(client: NiFiClient, component: Found, action: Action)
 	const wanted = action === 'enable' ? 'ENABLED' : action === 'disable' ? 'DISABLED' : null;
 
 	if (!wanted) throw new ChangeError(`${capitalize(text)} cannot be ${action === 'start' ? 'started' : 'stopped'}. Use enable or disable.`);
-	if (state === wanted) throw new ChangeError(`${capitalize(text)} is already ${wanted.toLowerCase()}.`);
+	if (state === wanted) throw new StateError(`${capitalize(text)} is already ${wanted.toLowerCase()}.`);
 	if (wanted === 'ENABLED' && service?.validationErrors?.length) {
-		throw new ChangeError(`${capitalize(text)} cannot be enabled until this is fixed:\n${service.validationErrors.map(p => `- ${p}`).join('\n')}`);
+		throw new StateError(`${capitalize(text)} cannot be enabled until this is fixed:\n${service.validationErrors.map(p => `- ${p}`).join('\n')}`);
 	}
 	const users = (service?.referencingComponents ?? []).filter(r => r.component?.state === 'RUNNING' || r.component?.state === 'ENABLED');
 	if (wanted === 'DISABLED' && users.length > 0) {
-		throw new ChangeError(`${capitalize(text)} is in use. Stop or disable these first: ${users.map(r => `“${r.component?.name ?? 'hidden'}”`).join(', ')}.`);
+		throw new StateError(`${capitalize(text)} is in use. Stop or disable these first: ${users.map(r => `“${r.component?.name ?? 'hidden'}”`).join(', ')}.`);
 	}
 	return {
 		summary: `${capitalize(action)} ${text}`,
@@ -171,6 +174,6 @@ async function planService(client: NiFiClient, component: Found, action: Action)
 	};
 }
 
-function capitalize(text: string): string {
+export function capitalize(text: string): string {
 	return `${text[0]?.toUpperCase() ?? ''}${text.slice(1)}`;
 }

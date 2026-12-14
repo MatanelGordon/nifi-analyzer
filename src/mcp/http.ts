@@ -59,7 +59,7 @@ export function createMcpEndpoint({ connectionFor, contextFor }: McpHttpOptions)
 			const connection = await connectionFor(bearerToken(req));
 			if (!connection) {
 				res.setHeader('WWW-Authenticate', 'Bearer');
-				return fail(res, 401, UNAUTHORIZED, 'This token is missing or no longer valid. Create a new one in NiFi Analyzer under AI access.');
+				return fail(res, 401, UNAUTHORIZED, 'This key is missing or no longer valid. Create a new one in NiFi Analyzer, on the page Connect AI.');
 			}
 			const id = req.header('mcp-session-id');
 			if (!id) {

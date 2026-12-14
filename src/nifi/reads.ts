@@ -1,12 +1,17 @@
-import type { NiFiClient, RequestOptions } from './client.js';
+import { notNiFi, type NiFiClient, type RequestOptions } from './client.js';
 import type { BulletinEntityDto, GroupFlowResponse, StatusHistoryResponse } from './dto.js';
-import type { Bulletin, ClusterInfo, FlowStatus, GroupFlow, NiFiInfo, StatusHistory } from './model.js';
+import { NiFiError } from './errors.js';
+import { mapLimit } from './limiter.js';
+import type { Bulletin, ClusterInfo, FlowStatus, GroupFlow, NiFiInfo, SearchHit, StatusHistory } from './model.js';
 import { toBulletins, toGroupFlow, toStatusHistory } from './normalize.js';
 
 type Signal = Pick<RequestOptions, 'signal'>;
 
 export async function getInfo(client: NiFiClient, options?: Signal): Promise<NiFiInfo> {
-	const { about } = await client.get<{ about?: { version?: string; timezone?: string } }>('/flow/about', options);
+	const { about } = await client.get<{ about?: { version?: string; timezone?: string } }>('/flow/about', options).catch((error: unknown) => {
+		// Every NiFi has this address, so without it some other program answered.
+		throw error instanceof NiFiError && error.kind === 'not-found' ? notNiFi(new URL(client.url).host, error.status) : error;
+	});
 	const version = about?.version ?? 'unknown';
 	return { version, majorVersion: Number.parseInt(version, 10) || 1, timezone: about?.timezone ?? 'UTC' };
 }
@@ -58,13 +63,17 @@ export async function getBulletins(
 	return toBulletins(bulletinBoard?.bulletins);
 }
 
-export interface SearchHit {
-	readonly kind: 'PROCESSOR' | 'PROCESS_GROUP' | 'INPUT_PORT' | 'OUTPUT_PORT' | 'CONNECTION' | 'FUNNEL' | 'CONTROLLER_SERVICE' | 'REMOTE_GROUP' | 'LABEL' | 'PARAMETER';
-	readonly id: string;
-	readonly name: string;
-	readonly groupId: string | null;
-	readonly groupName: string | null;
-	readonly matches: readonly string[];
+const MAX_BULLETINS = 1000;
+const MAX_PARALLEL_READS = 6;
+
+/** Messages of a group and of everything inside it. NiFi's own filter only knows the group right around a component. */
+export async function getBulletinsWithin(client: NiFiClient, groupId: string, limit: number): Promise<Bulletin[]> {
+	const all = await getBulletins(client, { limit: MAX_BULLETINS });
+	const places = [...new Set(all.flatMap(bulletin => bulletin.groupId ?? []))];
+	const isInside = await mapLimit(places, MAX_PARALLEL_READS, async place =>
+		place === groupId || (await getGroupFlow(client, place).catch(() => null))?.path.some(crumb => crumb.id === groupId) === true);
+	const inside = new Set(places.filter((_, i) => isInside[i]));
+	return all.filter(bulletin => bulletin.groupId !== null && inside.has(bulletin.groupId)).slice(-limit);
 }
 
 const SEARCH_KINDS = [

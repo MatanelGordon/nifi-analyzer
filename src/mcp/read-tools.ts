@@ -3,10 +3,10 @@ import { findComponent, kindName, type ComponentKind } from '../changes/resolve.
 import { componentReference } from '../changes/steps.js';
 import type { NiFiClient } from '../nifi/client.js';
 import { streamProvenance, type ProvenanceEvent } from '../nifi/provenance.js';
-import { getBulletins, getCluster, getControllerServices, getFlowStatus, getGroupFlow, getInfo, getStatusHistory, searchFlow } from '../nifi/reads.js';
+import { getBulletins, getBulletinsWithin, getCluster, getControllerServices, getFlowStatus, getGroupFlow, getInfo, getStatusHistory, searchFlow } from '../nifi/reads.js';
 import { listBuckets, listFlows, listFlowVersions, listRegistryClients } from '../nifi/registry.js';
 import { answer, READ_ONLY, type RegisterTools } from './context.js';
-import { arrow, bulletinLine, bytes, eventLine, groupOutline, historyTable, processorDetails } from './format.js';
+import { arrow, bulletinLine, bytes, eventLine, groupNames, groupOutline, historyTable, processorDetails } from './format.js';
 
 const MAX_SEARCH_RESULTS = 50;
 const HISTORY_POINTS = 30;
@@ -63,8 +63,10 @@ export const registerReadTools: RegisterTools = (server, { client }) => {
 		annotations: READ_ONLY,
 	}, ({ component, limit }) => answer(async () => {
 		const found = component ? await findComponent(client, component) : null;
-		const scope = !found || found.groupId === null ? {} : found.kind === 'PROCESS_GROUP' ? { groupId: found.id } : { sourceId: found.id };
-		const bulletins = await getBulletins(client, { limit, ...scope });
+		const isInnerGroup = found?.kind === 'PROCESS_GROUP' && found.groupId !== null;
+		const bulletins = isInnerGroup
+			? await getBulletinsWithin(client, found.id, limit)
+			: await getBulletins(client, { limit, ...(found?.groupId && { sourceId: found.id }) });
 		return bulletins.length === 0 ? 'No messages in the last five minutes.' : bulletins.map(bulletinLine).join('\n');
 	}));
 
@@ -96,15 +98,17 @@ export const registerReadTools: RegisterTools = (server, { client }) => {
 	}, input => answer(async () => {
 		const found = input.component ? await findComponent(client, input.component, ['PROCESSOR', 'INPUT_PORT', 'OUTPUT_PORT']) : null;
 		const events: ProvenanceEvent[] = [];
+		const missing: string[] = [];
 		for await (const page of streamProvenance(client, {
 			maxResults: input.limit,
 			...(found && { componentId: found.id }),
 			...(input.flowfile_uuid && { flowFileUuid: input.flowfile_uuid }),
 			...(input.event_type && { eventType: input.event_type }),
 			...(input.hours && { since: Date.now() - input.hours * 3_600_000 }),
-		})) events.push(...page);
+		}, { onIncomplete: reason => missing.push(reason) })) events.push(...page);
 		if (events.length === 0) return 'No matching events. NiFi keeps provenance only for a limited time.';
-		return events.map(event => `${eventLine(event)}${input.attributes ? `\n  ${event.attributes.map(a => `${a.name}=${a.value}`).join(', ')}` : ''}`).join('\n');
+		const lines = events.map(event => `${eventLine(event)}${input.attributes ? `\n  ${event.attributes.map(a => `${a.name}=${a.value}`).join(', ')}` : ''}`);
+		return [...missing.map(reason => `Incomplete, some cluster nodes did not answer: ${reason}`), ...lines].join('\n');
 	}));
 
 	server.registerTool('nifi_list_services', {
@@ -143,7 +147,7 @@ async function showComponent(client: NiFiClient, reference: string): Promise<str
 	}
 	const flow = await getGroupFlow(client, found.groupId ?? 'root');
 	const processor = flow.processors.find(candidate => candidate.id === found.id);
-	if (processor) return processorDetails(processor, found.groupPath, flow.connections);
+	if (processor) return processorDetails(processor, found.groupPath, flow);
 
 	const port = flow.ports.find(candidate => candidate.id === found.id);
 	const connections = flow.connections.filter(c => c.source.id === found.id || c.destination.id === found.id);
@@ -151,7 +155,7 @@ async function showComponent(client: NiFiClient, reference: string): Promise<str
 		`# ${found.name} (${kindName(found.kind)})\nin ${found.groupPath} · id ${found.id}`,
 		`Status: ${port?.status ?? 'Unknown'}`,
 		...(port?.validationErrors ?? []).map(error => `Problem: ${error}`),
-		...connections.map(arrow),
+		...connections.map(c => arrow(c, groupNames(flow))),
 	].join('\n');
 }
 

@@ -80,11 +80,13 @@ export function createConnection(
 	groupId: string,
 	source: ConnectionEnd,
 	destination: ConnectionEnd,
-	relationships: readonly string[]
+	relationships: readonly string[],
+	bends: readonly Point[] = []
 ): Promise<Created> {
 	return create(client, `/process-groups/${groupId}/connections`, {
 		source,
 		destination,
 		...(relationships.length > 0 && { selectedRelationships: relationships }),
+		...(bends.length > 0 && { bends }),
 	});
 }

@@ -18,6 +18,10 @@ export interface App { readonly express: Express; close(): void }
 
 const WEB_ROOT = path.join(PROJECT_ROOT, 'dist', 'web');
 const HOUSEKEEPING_PATHS = new Set(['/health', '/api/status', '/api/changes']);
+/** Like “tiny”, but without the query, which holds the password of /update-llm. */
+const LOG_FORMAT: morgan.FormatFn = (tokens, req, res) => [
+	tokens.method?.(req, res), tokens.url?.(req, res)?.split('?')[0], tokens.status?.(req, res), tokens['response-time']?.(req, res), 'ms',
+].join(' ');
 
 export function createApp(config: AppConfig): App {
 	const connections = createConnectionRegistry(config);
@@ -47,7 +51,7 @@ export function createApp(config: AppConfig): App {
 		originAgentCluster: false,
 	}));
 	// The page asks for these every few seconds, which would drown everything else.
-	app.use(morgan('tiny', { skip: (req, res) => res.statusCode < 400 && HOUSEKEEPING_PATHS.has((req as express.Request).originalUrl) }));
+	app.use(morgan(LOG_FORMAT, { skip: (req, res) => res.statusCode < 400 && HOUSEKEEPING_PATHS.has((req as express.Request).originalUrl) }));
 
 	app.get('/health', (_req, res) => void res.json({ status: 'ok' }));
 	app.all('/mcp', express.json({ limit: '4mb' }), mcp.handler);

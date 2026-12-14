@@ -166,7 +166,10 @@ async function collectProvenance({ client, store, report, progress, signal, best
 		if (!forbidden && !limitReached) {
 			await bestEffort(async () => {
 				const query = { componentId: processor.id, maxResults: maxEventsPerProcessor, ...(since !== undefined && { since }) };
-				for await (const events of streamProvenance(client, query, { signal })) {
+				const onIncomplete = (reason: string): void => report({
+					step: 'provenance', componentId: processor.id, componentName: processor.name, message: `The events of some cluster nodes are missing. ${reason}`,
+				});
+				for await (const events of streamProvenance(client, query, { signal, onIncomplete })) {
 					total += store.saveProvenance(events);
 					if (total < maxEventsTotal) continue;
 					if (!limitReached) report({ step: 'provenance', componentId: null, componentName: 'Provenance', message: `Stopped after ${total.toLocaleString('en-US')} events to protect the disk. Analyse a smaller group or lower the limit per processor.` });

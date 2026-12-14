@@ -101,10 +101,8 @@ function fullQueues(db: Database.Database): Finding[] {
 		WHERE t.id = ?`);
 
 	const full = queues.filter(queue => queue.percent >= QUEUE_FULL_PERCENT);
-	const blocked = new Set(full.map(queue => queue.sourceId));
-	// In a loop of full queues every step is blocked by the next one. Then report them all.
-	const ends = queues.filter(queue => !blocked.has(queue.destinationId));
-	const reported = full.length > 0 && !ends.some(queue => queue.percent >= QUEUE_FULL_PERCENT) ? queues : ends;
+	const isLast = lastSteps(full);
+	const reported = queues.filter(queue => isLast(queue.destinationId));
 
 	return [...Map.groupBy(reported, queue => queue.destinationId)].slice(0, MAX_FINDINGS_PER_KIND).flatMap(([id, inputs]) => {
 		const component = target.get(id);
@@ -126,6 +124,25 @@ function fullQueues(db: Database.Database): Finding[] {
 			connectionId: fullest.id,
 		} satisfies Finding];
 	});
+}
+
+/**
+ * Tells whether nothing further on holds a step back. In a loop of full queues every step
+ * waits for the next one, so all of them count as last unless the loop is blocked itself.
+ */
+function lastSteps(full: readonly FullQueue[]): (id: string) => boolean {
+	const bySource = Map.groupBy(full, queue => queue.sourceId);
+	const after = (id: string): ReadonlySet<string> => {
+		const reached = new Set<string>();
+		const open = [id];
+		for (let next = open.pop(); next !== undefined; next = open.pop()) {
+			const following = (bySource.get(next) ?? []).map(queue => queue.destinationId).filter(destination => !reached.has(destination));
+			for (const destination of following) reached.add(destination);
+			open.push(...following);
+		}
+		return reached;
+	};
+	return id => [...after(id)].every(later => after(later).has(id));
 }
 
 /** Names of the steps held back by the full queues leading to `id`, nearest first. */
@@ -210,20 +227,33 @@ function unreadQueues(db: Database.Database): Finding[] {
 	}));
 }
 
+/**
+ * From each processor to the next ones. Processors in different groups are connected through
+ * ports, and funnels can sit in between as well, so those are followed until a processor comes.
+ */
+const HOPS = `
+	WITH RECURSIVE hops (source_id, id, connection_id) AS (
+		SELECT c.source_id, c.destination_id, c.id FROM connections_info c JOIN processors_info p ON p.id = c.source_id
+		UNION
+		SELECT h.source_id, c.destination_id, c.id
+		FROM hops h JOIN connections_targets t ON t.id = h.id AND t.type <> 'PROCESSOR' JOIN connections_info c ON c.source_id = h.id
+	)`;
+
 /** FlowFiles that are much older after a step than before it have been waiting in between. */
 function longWaits(db: Database.Database): Finding[] {
 	const rows = db.prepare<[number, number], ComponentColumns & { connectionId: string; source: string; wait: number }>(`
-		SELECT ${COMPONENT}, c.id AS connectionId, s.name AS source,
+		${HOPS}
+		SELECT ${COMPONENT}, MIN(hops.connection_id) AS connectionId, s.name AS source,
 			AVG(dh.average_lineage_duration - sh.average_lineage_duration) AS wait
-		FROM connections_info c
-		JOIN processors_info p ON p.id = c.destination_id
-		JOIN processors_info s ON s.id = c.source_id ${COMPONENT_JOIN}
+		FROM hops
+		JOIN processors_info p ON p.id = hops.id
+		JOIN processors_info s ON s.id = hops.source_id ${COMPONENT_JOIN}
 		JOIN processors_status_history sh ON sh.processor_id = s.id AND sh.node_id = '${TOTAL_NODE_ID}'
 		JOIN processors_status_history dh ON dh.processor_id = p.id AND dh.node_id = '${TOTAL_NODE_ID}' AND dh.timestamp / 60000 = sh.timestamp / 60000
 		WHERE sh.average_lineage_duration > 0 AND dh.average_lineage_duration > 0
-		GROUP BY c.id HAVING wait >= ? ORDER BY wait DESC LIMIT ?`).all(QUEUE_WAIT_WARNING_MS, MAX_FINDINGS_PER_KIND);
+		GROUP BY s.id, p.id HAVING wait >= ? ORDER BY wait DESC LIMIT ?`).all(QUEUE_WAIT_WARNING_MS, MAX_FINDINGS_PER_KIND);
 	return rows.map(row => ({
-		id: `queue-wait:${row.connectionId}`,
+		id: `queue-wait:${row.connectionId}:${row.source}`,
 		severity: 'warning',
 		kind: 'queue-wait',
 		title: `FlowFiles wait long before “${row.name}”`,

@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { AppConfig } from '../config.js';
-import { createNiFiClient, type NiFiClient } from '../nifi/client.js';
+import { createNiFiClient, REFUSED_LOGIN_PAUSE_MS, type NiFiClient } from '../nifi/client.js';
+import { NiFiError } from '../nifi/errors.js';
 import type { NiFiInfo } from '../nifi/model.js';
 import { getInfo } from '../nifi/reads.js';
 import type { McpTokenInfo, SignInRequest } from '../shared/api.js';
@@ -53,7 +54,11 @@ export function createConnectionRegistry(config: AppConfig): ConnectionRegistry 
 			verifyTls: config.nifi.verifyTls,
 		});
 		configured = attempt;
-		attempt.catch(() => { if (configured === attempt) configured = null; });
+		attempt.catch((error: unknown) => {
+			const retry = (): void => { if (configured === attempt) configured = null; };
+			if (error instanceof NiFiError && error.kind === 'credentials') setTimeout(retry, REFUSED_LOGIN_PAUSE_MS).unref();
+			else retry();
+		});
 		return attempt;
 	}
 

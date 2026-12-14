@@ -96,7 +96,7 @@ export function toProperties(config: ProcessorConfigDto): Record<string, string 
 		const descriptor = unwrapDescriptor(descriptors[name]);
 		if (descriptor?.sensitive || sensitiveDynamic.has(name)) return [name, SENSITIVE_PLACEHOLDER];
 		const current = properties[name];
-		return [name, current?.trim() ? current : descriptor?.defaultValue ?? null];
+		return [name, current || (descriptor?.defaultValue ?? null)];
 	}));
 }
 

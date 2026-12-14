@@ -1,5 +1,5 @@
 import type { ChangeRequest, AnalysisReport, SqlResult } from '../shared/api.js';
-import type { Bulletin, Connection, GroupFlow, Processor, StatusPoint } from '../nifi/model.js';
+import type { Bulletin, Connection, Endpoint, GroupFlow, Processor, StatusPoint } from '../nifi/model.js';
 import type { ProvenanceEvent } from '../nifi/provenance.js';
 
 /**
@@ -26,34 +26,44 @@ export function groupOutline(flow: GroupFlow): string {
 			`${p.name} (${p.type}): ${p.status}${p.validationErrors.length > 0 ? `, ${p.validationErrors.length} problems` : ''}`
 			+ `, in ${p.throughput.inCount}, out ${p.throughput.outCount}, ${p.throughput.taskCount} tasks in 5 min · id ${p.id}`),
 		section('Ports', flow.ports, p => `${p.name} (${p.kind === 'INPUT_PORT' ? 'input' : 'output'}): ${p.status} · id ${p.id}`),
-		section('Connections', flow.connections, arrow),
+		section('Connections', flow.connections, c => arrow(c, groupNames(flow))),
 		section('Remote process groups', flow.remoteGroups, r => `${r.name}: ${r.targetUri}, ${r.transmitting ? 'transmitting' : 'not transmitting'}`),
 	];
 	const isEmpty = sections.slice(1).every(text => text === '');
 	return isEmpty ? `${sections[0]}\n\nThis group is empty.` : sections.filter(Boolean).join('\n\n');
 }
 
-export function arrow(c: Connection): string {
+/** Connections to a group end at one of its ports. Without the group's name, “in” says little. */
+export function arrow(c: Connection, groups: ReadonlyMap<string, string>): string {
+	const nameOf = (end: Endpoint): string => {
+		const group = end.groupId === c.groupId ? undefined : groups.get(end.groupId);
+		return group ? `${group} / ${end.name}` : end.name;
+	};
 	const via = c.relationships.length > 0 ? ` --${c.relationships.join(', ')}-->` : ' -->';
 	const queue = c.queuedCount > 0 ? ` · ${c.queuedCount} queued (${bytes(c.queuedBytes)}, ${c.percentUsed}% of the limit)` : '';
-	return `${c.source.name}${via} ${c.destination.name}${queue}`;
+	return `${nameOf(c.source)}${via} ${nameOf(c.destination)}${queue}`;
 }
 
-export function processorDetails(p: Processor, path: string, connections: readonly Connection[]): string {
+export function groupNames(flow: GroupFlow): ReadonlyMap<string, string> {
+	return new Map([...flow.groups, ...flow.remoteGroups].map(group => [group.id, group.name]));
+}
+
+export function processorDetails(p: Processor, path: string, flow: GroupFlow): string {
+	const groups = groupNames(flow);
 	const properties = Object.entries(p.properties).filter(([, value]) => value !== null);
-	const incoming = connections.filter(c => c.destination.id === p.id);
-	const outgoing = connections.filter(c => c.source.id === p.id);
+	const incoming = flow.connections.filter(c => c.destination.id === p.id);
+	const outgoing = flow.connections.filter(c => c.source.id === p.id);
 	return [
 		`# ${p.name} (${p.type})\nin ${path} · id ${p.id}`,
 		`Status: ${p.status}`,
 		section('Problems', p.validationErrors, text => text),
-		`Scheduling: ${p.schedulingStrategy}, every ${p.runSchedule}, ${p.concurrentTasks} concurrent tasks, run duration ${p.runDurationMs} ms, ${p.execution === 'PRIMARY_NODE' ? 'primary node only' : 'all nodes'}`,
+		`Scheduling: ${p.schedulingStrategy}, every ${p.runSchedule}, ${p.concurrentTasks} concurrent ${p.concurrentTasks === 1 ? 'task' : 'tasks'}, run duration ${p.runDurationMs} ms, ${p.execution === 'PRIMARY_NODE' ? 'primary node only' : 'all nodes'}`,
 		`Last 5 minutes: in ${p.throughput.inCount} (${bytes(p.throughput.inBytes)}), out ${p.throughput.outCount} (${bytes(p.throughput.outBytes)}), ${p.throughput.taskCount} tasks taking ${(p.throughput.taskNanos / 1e9).toFixed(1)} s, ${p.throughput.activeThreads} threads active`,
 		section('Relationships', p.relationships, r => {
 			const targets = outgoing.filter(c => c.relationships.includes(r.name)).map(c => c.destination.name);
 			return `${r.name}: ${targets.length > 0 ? `to ${targets.join(', ')}` : r.autoTerminated ? 'auto-terminated' : 'not connected'}`;
 		}),
-		section('Receives from', incoming, arrow),
+		section('Receives from', incoming, c => arrow(c, groups)),
 		section('Properties', properties, ([name, value]) => `${name} = ${cell(value)}`),
 		section('Recent messages', p.bulletins, bulletinLine),
 		p.comments && `Comments: ${p.comments}`,
@@ -121,7 +131,7 @@ export function change(request: ChangeRequest): string {
 }
 
 const CHANGE_HEADLINES: Readonly<Record<ChangeRequest['state'], string>> = {
-	waiting: 'Not done yet: a person has to approve this in the NiFi Analyzer web page, under Approvals. Tell the user, then call nifi_change_status. Do not send the request again.',
+	waiting: 'Not done yet: a person has to approve this in NiFi Analyzer, on the page Changes. Tell the user, then call nifi_change_status. Do not send the request again.',
 	running: 'Approved and running. Call nifi_change_status for the result.',
 	done: 'Approved and done.',
 	rejected: 'The user rejected this. Nothing was changed. Ask what they would like instead.',

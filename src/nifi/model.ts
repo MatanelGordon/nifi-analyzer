@@ -170,3 +170,12 @@ export interface FlowStatus {
 	readonly invalid: number;
 	readonly disabled: number;
 }
+
+export interface SearchHit {
+	readonly kind: 'PROCESSOR' | 'PROCESS_GROUP' | 'INPUT_PORT' | 'OUTPUT_PORT' | 'CONNECTION' | 'FUNNEL' | 'CONTROLLER_SERVICE' | 'REMOTE_GROUP' | 'LABEL' | 'PARAMETER';
+	readonly id: string;
+	readonly name: string;
+	readonly groupId: string | null;
+	readonly groupName: string | null;
+	readonly matches: readonly string[];
+}

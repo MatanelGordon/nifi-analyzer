@@ -30,16 +30,24 @@ LIMIT 20;`,
 	},
 	{
 		title: 'Waiting time between processors',
-		description: 'How much older FlowFiles get from one processor to the next.',
-		sql: `SELECT s.name AS source, d.name AS destination,
+		description: 'How much older FlowFiles get from one processor to the next, also through ports.',
+		sql: `WITH RECURSIVE hops (source_id, id) AS (
+  SELECT c.source_id, c.destination_id FROM connections_info c JOIN processors_info p ON p.id = c.source_id
+  UNION
+  SELECT h.source_id, c.destination_id
+  FROM hops h
+  JOIN connections_targets t ON t.id = h.id AND t.type <> 'PROCESSOR'
+  JOIN connections_info c ON c.source_id = h.id
+)
+SELECT s.name AS source, d.name AS destination,
   ROUND(AVG(dh.average_lineage_duration - sh.average_lineage_duration) / 1000, 1) AS avg_wait_seconds
-FROM connections_info c
-JOIN processors_info s ON s.id = c.source_id
-JOIN processors_info d ON d.id = c.destination_id
+FROM hops
+JOIN processors_info s ON s.id = hops.source_id
+JOIN processors_info d ON d.id = hops.id
 JOIN processors_status_history sh ON sh.processor_id = s.id AND sh.node_id = 'TOTAL'
 JOIN processors_status_history dh ON dh.processor_id = d.id AND dh.node_id = 'TOTAL'
   AND dh.timestamp / 60000 = sh.timestamp / 60000
-GROUP BY c.id
+GROUP BY s.id, d.id
 ORDER BY avg_wait_seconds DESC
 LIMIT 20;`,
 	},

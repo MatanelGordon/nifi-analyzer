@@ -4,9 +4,8 @@ import type { NiFiErrorKind } from '../nifi/errors.js';
 
 export type { Bulletin, ClusterInfo, FlowStatus, GroupFlow, NiFiInfo, StatusPoint };
 export type {
-	Connection, Crumb, Endpoint, Label, Point, Port, ProcessGroup, Processor, RemoteGroup, RunStatus, Throughput,
+	ConnectableType, Connection, Crumb, Endpoint, Label, Point, Port, ProcessGroup, Processor, RemoteGroup, RunStatus, SearchHit, Throughput,
 } from '../nifi/model.js';
-export type { SearchHit } from '../nifi/reads.js';
 
 export interface ApiError { readonly error: string; readonly kind?: NiFiErrorKind | 'signed-out' | 'invalid' | 'busy' }
 

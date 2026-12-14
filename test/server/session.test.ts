@@ -1,0 +1,144 @@
+import { describe, expect, it, vi } from 'vitest';
+import { startApp } from '../support/app.js';
+import { useResources } from '../support/cleanup.js';
+import { LOGIN } from '../support/client.js';
+
+const resources = useResources();
+
+const secured = () => resources.nifi({ login: LOGIN });
+const signInAs = (nifi: { readonly url: string }, change: object = {}) => ({ url: nifi.url, ...LOGIN, ...change });
+
+describe('signing in', () => {
+	it('opens a session in a cookie that scripts and other sites cannot use', async () => {
+		const [nifi, app] = [await secured(), await startApp(resources)];
+		const browser = app.browser();
+		const reply = await browser.signIn(nifi);
+		expect(reply.status).toBe(201);
+		expect(reply.body).toEqual({ url: nifi.url, username: 'admin', nifi: expect.objectContaining({ version: '1.28.0' }) });
+		const [cookie] = reply.headers.getSetCookie();
+		expect(cookie).toMatch(/^nifi_analyzer_session=[\w-]{43}; Path=\/; HttpOnly; SameSite=Strict$/);
+		expect(await browser.get('/session')).toMatchObject({ status: 200, body: reply.body });
+	});
+
+	it('never sends the password or the NiFi token back', async () => {
+		const [nifi, app] = [await secured(), await startApp(resources)];
+		const browser = app.browser();
+		const replies = [await browser.signIn(nifi), await browser.get('/session'), await browser.get('/app'), await browser.get('/status')];
+		expect(JSON.stringify(replies.map(reply => [reply.body, [...reply.headers]]))).not.toContain(LOGIN.password);
+	});
+
+	it('works with an address copied from the browser', async () => {
+		const [nifi, app] = [await secured(), await startApp(resources)];
+		const { status, body } = await app.browser().post('/session', signInAs(nifi, { url: `  ${nifi.url}/nifi/?processGroupId=root&componentIds= ` }));
+		expect({ status, body }).toMatchObject({ status: 201, body: { url: nifi.url } });
+	});
+
+	it('works without a user for a NiFi that is not secured', async () => {
+		const [nifi, app] = [await resources.nifi(), await startApp(resources)];
+		expect(await app.browser().post('/session', { url: nifi.url })).toMatchObject({ status: 201, body: { username: '' } });
+	});
+
+	it('says what is wrong, in a way the page can act on', async () => {
+		const [nifi, app] = [await secured(), await startApp(resources)];
+		const browser = app.browser();
+		const attempt = async (change: object) => {
+			const { status, body } = await browser.post('/session', signInAs(nifi, change));
+			return [status, (body as { kind?: string }).kind];
+		};
+		expect(await attempt({ password: 'wrong' })).toEqual([401, 'credentials']);
+		expect(await attempt({ url: '' })).toEqual([400, 'invalid']);
+		expect(await attempt({ url: 'not an address' })).toEqual([400, expect.any(String)]);
+		expect(await attempt({ username: 5 })).toEqual([400, 'invalid']);
+		nifi.fail({ path: /access\/token/, body: '<html><title>Company login</title></html>', contentType: 'text/html' });
+		expect(await attempt({})).toEqual([502, 'not-nifi']);
+		expect(browser.cookies.size).toBe(0);
+	});
+
+	it('at an address that belongs to some other program says to check the address', async () => {
+		const app = await startApp(resources);
+		const { body } = await app.browser().post('/session', signInAs({ url: app.url }));
+		expect(body).toMatchObject({ kind: 'not-nifi', error: expect.stringContaining('Check the address') });
+	});
+
+	it('is limited, so that passwords cannot be guessed', async () => {
+		const [nifi, app] = [await secured(), await startApp(resources)];
+		const browser = app.browser();
+		for (let i = 0; i < 10; i++) expect((await browser.signIn(nifi, { password: 'wrong' as typeof LOGIN.password })).status).toBe(401);
+		const refused = await browser.signIn(nifi);
+		expect(refused).toMatchObject({ status: 429, body: { kind: 'busy' } });
+		expect(Number(refused.headers.get('retry-after'))).toBeGreaterThan(0);
+		expect(nifi.logins).toBe(10);
+	});
+});
+
+describe('a session', () => {
+	it('ends when the user signs out, and the old cookie is worthless', async () => {
+		const [nifi, app] = [await secured(), await startApp(resources)];
+		const browser = app.browser();
+		await browser.signIn(nifi);
+		const cookie = [...browser.cookies].map(pair => pair.join('=')).join('; ');
+		expect((await browser.delete('/session')).status).toBe(204);
+		expect(browser.cookies.size).toBe(0);
+		expect(await app.browser().fetch('/api/session', { headers: { cookie } })).toMatchObject({ status: 401, body: { kind: 'signed-out' } });
+	});
+
+	it('is replaced when the same browser signs in again', async () => {
+		const [nifi, app] = [await secured(), await startApp(resources)];
+		const browser = app.browser();
+		await browser.signIn(nifi);
+		const old = [...browser.cookies].map(pair => pair.join('=')).join('; ');
+		await browser.signIn(nifi);
+		expect((await browser.get('/session')).status).toBe(200);
+		expect((await app.browser().fetch('/api/session', { headers: { cookie: old } })).status).toBe(401);
+	});
+
+	it('ends after twelve hours without use, but not while it is used', async () => {
+		const [nifi, app] = [await secured(), await startApp(resources)];
+		const browser = app.browser();
+		await browser.signIn(nifi);
+		const HOUR_MS = 3_600_000;
+		const start = Date.now();
+		const clock = vi.spyOn(Date, 'now');
+		try {
+			for (const [hours, status] of [[11, 200], [22, 200], [35, 401], [35, 401]] as const) {
+				clock.mockReturnValue(start + hours * HOUR_MS);
+				expect((await browser.get('/session')).status).toBe(status);
+			}
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it.each(['/session', '/status', '/groups/root', '/processors/x/history', '/search?q=a', '/analyses', '/analyses/x', '/analyses/x/report', '/analyses/x/download', '/changes', '/mcp-token'])('is needed for %s', async path => {
+		const app = await startApp(resources);
+		expect(await app.browser().get(path)).toMatchObject({ status: 401, body: { kind: 'signed-out' } });
+	});
+
+	it('is needed to change anything', async () => {
+		const browser = (await startApp(resources)).browser();
+		const replies = [await browser.post('/analyses', {}), await browser.post('/analyses/x/query', { sql: 'SELECT 1' }), await browser.post('/changes/x', { decision: 'approve' }), await browser.post('/mcp-token'), await browser.delete('/analyses/x')];
+		expect(replies.map(reply => reply.status)).toEqual([401, 401, 401, 401, 401]);
+	});
+});
+
+describe('a request forged by another site', () => {
+	it('is refused, because it lacks the header only the own page can set', async () => {
+		const [nifi, app] = [await secured(), await startApp(resources)];
+		const browser = app.browser();
+		await browser.signIn(nifi);
+		const init = { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' };
+		for (const path of ['/api/analyses', '/api/changes/x', '/api/mcp-token', '/api/session']) {
+			expect(await browser.fetch(path, init)).toMatchObject({ status: 403, body: { kind: 'invalid' } });
+		}
+		expect((await browser.fetch('/api/session', { method: 'DELETE' })).status).toBe(403);
+		expect((await browser.get('/session')).status).toBe(200);
+	});
+
+	it('does not get permission from the browser to read or send across sites', async () => {
+		const app = await startApp(resources);
+		const { headers } = await app.browser().fetch('/api/session', {
+			method: 'OPTIONS', headers: { origin: 'https://evil.example', 'access-control-request-method': 'POST', 'access-control-request-headers': 'x-nifi-analyzer' },
+		});
+		expect(headers.get('access-control-allow-origin')).toBeNull();
+	});
+});
