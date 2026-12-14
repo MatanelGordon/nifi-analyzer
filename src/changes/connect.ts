@@ -22,13 +22,13 @@ export interface ConnectionPlan {
 }
 
 type Options = Pick<StepOf<'connect'>, 'relationships' | 'from_port' | 'to_port' | 'create_missing_ports'>;
-type Side = 'source' | 'destination';
+export type Side = 'source' | 'destination';
 
 /** Works out what NiFi needs for "draw an arrow from A to B", including ports of groups. */
 export async function planConnection(client: NiFiClient, from: Found, to: Found, options: Options): Promise<ConnectionPlan> {
 	const [source, destination] = await Promise.all([
-		toEnd(client, from, 'source', options.from_port, options.create_missing_ports),
-		toEnd(client, to, 'destination', options.to_port, options.create_missing_ports),
+		findEnd(client, from, 'source', options.from_port, options.create_missing_ports),
+		findEnd(client, to, 'destination', options.to_port, options.create_missing_ports),
 	]);
 	if (source.canvasId !== destination.canvasId) {
 		throw new ChangeError(
@@ -45,7 +45,14 @@ export async function planConnection(client: NiFiClient, from: Found, to: Found,
 	};
 }
 
-async function toEnd(client: NiFiClient, component: Found, side: Side, portName: string | undefined, createMissing: boolean): Promise<End> {
+/** Only processors have relationships to choose from. */
+export async function relationshipsOf(client: NiFiClient, from: Found, wanted: readonly string[] | undefined): Promise<readonly string[]> {
+	if (from.kind !== 'PROCESSOR' || !from.groupId) return [];
+	return chooseRelationships(await getGroupFlow(client, from.groupId), from, wanted);
+}
+
+/** Where an arrow starts or ends for a component that exists, such as the right port of a group. */
+export async function findEnd(client: NiFiClient, component: Found, side: Side, portName: string | undefined, createMissing: boolean): Promise<End> {
 	const { kind, id, name, groupId } = component;
 	if (kind === 'CONTROLLER_SERVICE') throw new ChangeError(`“${name}” is a controller service. Those cannot be connected.`);
 	if (kind === 'PROCESS_GROUP') return portOfGroup(client, component, side, portName, createMissing);

@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { NiFiClient } from './client.js';
+import { mayHaveHappened, NiFiError } from './errors.js';
 import type { ConnectableType, Point } from './model.js';
 import type { FlowVersion } from './registry.js';
 
@@ -28,24 +29,36 @@ async function currentRevision(client: NiFiClient, path: string): Promise<object
 	return { version: revision?.version ?? 0, clientId: CLIENT_ID };
 }
 
+/** The answer to a change can get lost on the way back. Then nobody should simply try it again. */
+async function change<T>(work: Promise<T>): Promise<T> {
+	try {
+		return await work;
+	} catch (error) {
+		if (!(error instanceof NiFiError) || !mayHaveHappened(error)) throw error;
+		throw new NiFiError(error.kind, `${error.message} NiFi may have made this change all the same. Look in NiFi before you repeat it.`, error.status, { cause: error });
+	}
+}
+
 async function create(client: NiFiClient, path: string, component: object, query?: Readonly<Record<string, string>>): Promise<Created> {
-	const { id = '' } = await client.post<RevisionedEntity>(path, { revision: NEW_REVISION, component }, query && { query });
+	const { id = '' } = await change(client.post<RevisionedEntity>(path, { revision: NEW_REVISION, component }, query && { query }));
 	return { id };
 }
 
 export async function setComponentState(client: NiFiClient, kind: RunnableKind, id: string, state: RunState): Promise<void> {
 	const path = `/${RESOURCE[kind]}/${id}`;
-	await client.put(`${path}/run-status`, { revision: await currentRevision(client, path), state });
+	const revision = await currentRevision(client, path);
+	await change(client.put(`${path}/run-status`, { revision, state }));
 }
 
 /** Applies to everything inside the group, at every level. NiFi skips what cannot change. */
 export async function setGroupState(client: NiFiClient, groupId: string, state: RunState | 'ENABLED'): Promise<void> {
-	await client.put(`/flow/process-groups/${groupId}`, { id: groupId, state });
+	await change(client.put(`/flow/process-groups/${groupId}`, { id: groupId, state }));
 }
 
 export async function setServiceState(client: NiFiClient, id: string, state: 'ENABLED' | 'DISABLED'): Promise<void> {
 	const path = `/controller-services/${id}`;
-	await client.put(`${path}/run-status`, { revision: await currentRevision(client, path), state });
+	const revision = await currentRevision(client, path);
+	await change(client.put(`${path}/run-status`, { revision, state }));
 }
 
 export function createProcessGroup(client: NiFiClient, parentId: string, name: string, position: Point): Promise<Created> {
@@ -70,7 +83,8 @@ export function importVersionedFlow(client: NiFiClient, parentId: string, flow: 
 
 export async function renameProcessGroup(client: NiFiClient, id: string, name: string): Promise<void> {
 	const path = `/process-groups/${id}`;
-	await client.put(path, { revision: await currentRevision(client, path), component: { id, name } });
+	const revision = await currentRevision(client, path);
+	await change(client.put(path, { revision, component: { id, name } }));
 }
 
 export interface ConnectionEnd { readonly id: string; readonly groupId: string; readonly type: ConnectableType }

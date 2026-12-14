@@ -114,8 +114,8 @@ describe('the tools that change something', () => {
 	it.each([
 		['nifi_create_group', { name: 'Archive', parent: 'Deliver' }, 'Create process group “Archive” in process group “Deliver” in NiFi Flow'],
 		['nifi_create_port', { direction: 'input', name: 'returns', group: 'Deliver' }, 'Create input port “returns” in process group “Deliver” in NiFi Flow'],
-		['nifi_import_flow', { flow: 'audit-trail' }, 'Import “audit-trail” version 2 from bucket “shared-flows” into process group “NiFi Flow”'],
-		['nifi_connect', { from: 'Audit log', to: 'Slow enrich', relationships: ['success'] }, 'Connect “Audit log” to “Slow enrich” for “success”'],
+		['nifi_import_flow', { flow: 'audit-trail' }, 'Import “audit-trail” version 2 from bucket “shared-flows” of registry “Shared registry” into process group “NiFi Flow”'],
+		['nifi_connect', { from: 'Audit log', to: 'Slow enrich', relationships: ['success'] }, 'Connect “Audit log” to “Slow enrich” for “success” in NiFi Flow / Deliver'],
 	])('each ask first and then do it: %s', async (tool, input, summary) => {
 		const { nifi, ai } = await setUp({ person: () => 'accept' });
 		expect((await ai.call(tool, input)).text).toContain(`1. ${summary} — done`);
@@ -133,7 +133,7 @@ describe('the tools that change something', () => {
 				{ do: 'set_state', component: '$audit', action: 'start' },
 			],
 		});
-		expect(ai.questions).toEqual([expect.stringMatching(/\n\n1\. Import .*\n2\. Connect .*\n3\. Start the new “Order audit”\n\nReason given: Keep a copy of every order$/)]);
+		expect(ai.questions).toEqual([expect.stringMatching(/\n\n1\. Import .*\n2\. Connect .*\n3\. Start everything in the new “Order audit”\n   Note: .*\n\nReason given: Keep a copy of every order$/)]);
 		expect(text.match(/ — done/g)).toHaveLength(3);
 		const audit = [...nifi.flow.groups.values()].find(group => group.name === 'Order audit');
 		expect([...nifi.flow.processors.values()].filter(p => p.groupId === audit?.id).map(p => p.state)).toEqual(['RUNNING', 'RUNNING']);

@@ -13,8 +13,8 @@ export interface McpContext {
 	readonly jobs: JobManager;
 	readonly approvals: ApprovalStore;
 	readonly schemaDoc: () => Promise<string>;
-	/** `web`: always ask in the web page, even when the AI client could ask itself. */
-	readonly approval: 'auto' | 'web';
+	/** `auto`: let the AI client ask too. Only as trustworthy as that client. See ADR-0001. */
+	readonly approval: 'web' | 'auto';
 	readonly readOnly: boolean;
 }
 

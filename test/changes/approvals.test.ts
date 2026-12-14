@@ -108,6 +108,47 @@ describe('a change request', () => {
 	});
 });
 
+describe('what was approved is what happens', () => {
+	const CHANGED = /has changed since you were asked\. Nothing was done\. Ask for the change again/;
+
+	it('so nothing does when the component was edited in between', async () => {
+		const { nifi, ids, store, ask, finished, audit } = await setUp();
+		const { id } = await ask([group('Archive'), STOP]);
+		nifi.flow.updateProcessor(ids.slowId, { name: 'Slow enrich' });
+		store.decide(OWNER, id, 'approve', 'web');
+		const change = await finished(id);
+		expect(change).toMatchObject({ state: 'failed', error: expect.stringMatching(CHANGED), steps: [{ state: 'skipped' }, { state: 'failed', result: expect.stringMatching(CHANGED) }] });
+		expect(nifi.changes).toEqual([]);
+		expect(audit.at(-1)).toMatchObject({ event: 'failed' });
+	});
+
+	it('so nothing does when a group now has other components to act on', async () => {
+		const { nifi, ids, store, ask, finished } = await setUp();
+		const request = await ask([{ ...STOP, component: 'Deliver' }]);
+		expect(request.steps[0]?.summary).toBe('Stop everything in process group “Deliver” in NiFi Flow: 3 components');
+		nifi.flow.addProcessor({ groupId: ids.deliverId, name: 'Added later', state: 'RUNNING' });
+		store.decide(OWNER, request.id, 'approve', 'web');
+		expect(await finished(request.id)).toMatchObject({ state: 'failed', error: expect.stringMatching(CHANGED) });
+		expect(nifi.changes).toEqual([]);
+	});
+
+	it('also when the steps themselves change the same component twice', async () => {
+		const { store, ask, finished, stateOfSlow } = await setUp();
+		const { id } = await ask([STOP, { ...STOP, action: 'start' }]);
+		store.decide(OWNER, id, 'approve', 'web');
+		expect(await finished(id)).toMatchObject({ state: 'done' });
+		expect(stateOfSlow()).toBe('RUNNING');
+	});
+
+	it('so nothing does when NiFi cannot be asked', async () => {
+		const { nifi, store, ask, finished } = await setUp();
+		const { id } = await ask();
+		nifi.fail({ path: /processors/, status: 403, body: 'No longer allowed.' });
+		store.decide(OWNER, id, 'approve', 'web');
+		expect(await finished(id)).toMatchObject({ state: 'failed', error: expect.stringMatching(/^No longer allowed\. Nothing was done\./) });
+	});
+});
+
 describe('several change requests', () => {
 	it('of one user run one after the other, in the order of approval', async () => {
 		const { nifi, store, ask, finished } = await setUp();

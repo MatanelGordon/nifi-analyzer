@@ -1,6 +1,6 @@
-import { notNiFi, type NiFiClient, type RequestOptions } from './client.js';
+import { SMALL_ANSWER_BYTES, type NiFiClient, type RequestOptions } from './client.js';
 import type { BulletinEntityDto, GroupFlowResponse, StatusHistoryResponse } from './dto.js';
-import { NiFiError } from './errors.js';
+import { NiFiError, notNiFi } from './errors.js';
 import { mapLimit } from './limiter.js';
 import type { Bulletin, ClusterInfo, FlowStatus, GroupFlow, NiFiInfo, SearchHit, StatusHistory } from './model.js';
 import { toBulletins, toGroupFlow, toStatusHistory } from './normalize.js';
@@ -8,7 +8,7 @@ import { toBulletins, toGroupFlow, toStatusHistory } from './normalize.js';
 type ReadOptions = Omit<RequestOptions, 'query'>;
 
 export async function getInfo(client: NiFiClient, options?: ReadOptions): Promise<NiFiInfo> {
-	const { about } = await client.get<{ about?: { version?: string; timezone?: string } }>('/flow/about', options).catch((error: unknown) => {
+	const { about } = await client.get<{ about?: { version?: string; timezone?: string } }>('/flow/about', { ...options, maxBytes: SMALL_ANSWER_BYTES }).catch((error: unknown) => {
 		// Every NiFi has this address, so without it some other program answered.
 		throw error instanceof NiFiError && error.kind === 'not-found' ? notNiFi(new URL(client.url).host, error.status) : error;
 	});

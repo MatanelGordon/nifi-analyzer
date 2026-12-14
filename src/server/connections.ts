@@ -29,6 +29,7 @@ export interface ConnectionRegistry {
 	revokeMcpToken(owner: string): void;
 	mcpTokenInfo(owner: string): McpTokenInfo;
 	mcpConnection(token: string | undefined): Promise<Connection | null>;
+	close(): void;
 }
 
 interface Session { readonly connection: SignedIn; readonly lastUsedAt: number }
@@ -36,6 +37,7 @@ interface McpAccess { readonly connection: Connection; readonly createdAt: numbe
 
 const SESSION_IDLE_MS = 12 * 3_600_000;
 const MCP_TOKEN_IDLE_MS = 7 * 24 * 3_600_000;
+const SWEEP_INTERVAL_MS = 10 * 60_000;
 export const MCP_TOKEN_PREFIX = 'nifi_';
 
 export function createConnectionRegistry(config: AppConfig): ConnectionRegistry {
@@ -72,6 +74,15 @@ export function createConnectionRegistry(config: AppConfig): ConnectionRegistry 
 		for (const [key, access] of mcpAccess) if (access.connection.owner === owner) mcpAccess.delete(key);
 	};
 
+	const isIdle = (session: Session): boolean => Date.now() - session.lastUsedAt > SESSION_IDLE_MS;
+	const isUnused = (access: McpAccess): boolean => Date.now() - (access.lastUsedAt ?? access.createdAt) > MCP_TOKEN_IDLE_MS;
+	// Nobody comes back with a forgotten cookie, so without this the password would stay in memory.
+	const sweeper = setInterval(() => {
+		for (const [id, session] of sessions) if (isIdle(session)) sessions.delete(id);
+		for (const [key, access] of mcpAccess) if (isUnused(access)) mcpAccess.delete(key);
+	}, SWEEP_INTERVAL_MS);
+	sweeper.unref();
+
 	return {
 		async signIn(request) {
 			const connection = { ...await connect(request), key: randomUUID() };
@@ -82,7 +93,7 @@ export function createConnectionRegistry(config: AppConfig): ConnectionRegistry 
 		session(sessionId, { isUse = true } = {}) {
 			const session = sessionId ? sessions.get(sessionId) : undefined;
 			if (!sessionId || !session) return null;
-			if (Date.now() - session.lastUsedAt > SESSION_IDLE_MS) {
+			if (isIdle(session)) {
 				sessions.delete(sessionId);
 				return null;
 			}
@@ -109,13 +120,14 @@ export function createConnectionRegistry(config: AppConfig): ConnectionRegistry 
 			const key = hash(token);
 			const access = mcpAccess.get(key);
 			if (!access) return null;
-			if (Date.now() - (access.lastUsedAt ?? access.createdAt) > MCP_TOKEN_IDLE_MS) {
+			if (isUnused(access)) {
 				mcpAccess.delete(key);
 				return null;
 			}
 			mcpAccess.set(key, { ...access, lastUsedAt: Date.now() });
 			return access.connection;
 		},
+		close: () => clearInterval(sweeper),
 	};
 }
 

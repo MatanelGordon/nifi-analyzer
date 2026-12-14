@@ -88,6 +88,20 @@ export function createApprovalStore(options: ApprovalOptions = {}): ApprovalStor
 	async function run(id: string): Promise<void> {
 		const planned = entries.get(id)?.planned ?? [];
 		const created = new Map<string, Found>();
+		const fail = (index: number, error: unknown, untouched: boolean): void => {
+			const message = `${describeError(error)}${untouched ? ' Nothing was done. Ask for the change again to see what it would do now.' : ''}`;
+			planned.forEach((_, i) => {
+				if (i === index) patchStep(id, i, { state: 'failed', result: message });
+				else if (i > index || untouched) patchStep(id, i, { state: 'skipped' });
+			});
+			patch(id, { state: 'failed', error: message, finishedAt: Date.now() });
+			audit(id, 'failed');
+		};
+
+		const checks = await Promise.allSettled(planned.map(async step => step.verify?.()));
+		const changed = checks.findIndex(check => check.status === 'rejected');
+		if (changed >= 0) return fail(changed, (checks[changed] as PromiseRejectedResult).reason, true);
+
 		for (const [index, step] of planned.entries()) {
 			patchStep(id, index, { state: 'running' });
 			try {
@@ -95,12 +109,7 @@ export function createApprovalStore(options: ApprovalOptions = {}): ApprovalStor
 				if (step.label && result.created) created.set(step.label, result.created);
 				patchStep(id, index, { state: 'done', result: result.text });
 			} catch (error) {
-				const message = describeError(error);
-				patchStep(id, index, { state: 'failed', result: message });
-				planned.slice(index + 1).forEach((_, offset) => patchStep(id, index + 1 + offset, { state: 'skipped' }));
-				patch(id, { state: 'failed', error: message, finishedAt: Date.now() });
-				audit(id, 'failed');
-				return;
+				return fail(index, error, false);
 			}
 		}
 		patch(id, { state: 'done', finishedAt: Date.now() });

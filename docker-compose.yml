@@ -10,12 +10,23 @@ services:
     ports:
       - "${NIFI_ANALYZER_PORT:-3000}:3000"
     environment:
-      # Fills in the address on the sign-in page.
+      # Put values into a file called .env next to this one. Empty means the default.
       NIFI_URL: ${NIFI_URL:-}
+      NIFI_USERNAME: ${NIFI_USERNAME:-}
+      NIFI_PASSWORD: ${NIFI_PASSWORD:-}
       NIFI_VERIFY_TLS: ${NIFI_VERIFY_TLS:-}
-      ANALYSIS_TTL_HOURS: ${ANALYSIS_TTL_HOURS:-24}
+      NIFI_CA_FILE: ${NIFI_CA_FILE:-}
+      ANALYSIS_TTL_HOURS: ${ANALYSIS_TTL_HOURS:-}
+      MAX_PARALLEL_ANALYSES: ${MAX_PARALLEL_ANALYSES:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      MCP_APPROVAL: ${MCP_APPROVAL:-}
+      MCP_READ_ONLY: ${MCP_READ_ONLY:-}
+      MCP_TOKEN: ${MCP_TOKEN:-}
+      PASSWORD: ${PASSWORD:-}
     volumes:
       - analyses:/data
+      # For NIFI_CA_FILE=/certs/ca.pem
+      # - ./certs:/certs:ro
     # Finds a NiFi that runs on this same machine, at https://host.docker.internal:8443
     extra_hosts:
       - "host.docker.internal:host-gateway"

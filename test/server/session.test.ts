@@ -77,6 +77,21 @@ describe('signing in', () => {
 	});
 });
 
+describe('behind a proxy', () => {
+	const viaProxy = { 'x-forwarded-for': '10.1.2.3', 'x-forwarded-proto': 'https', 'x-nifi-analyzer': '1', 'content-type': 'application/json' };
+
+	it.each([[{ TRUST_PROXY: 'true' }, true], [{}, false]])('the address and protocol it reports count only when the settings say so: %o', async (settings, trusted) => {
+		const [nifi, app] = [await secured(), await startApp(resources, settings as Readonly<Record<string, string>>)];
+		const signIn = (address: string, change: object = {}) => app.browser().fetch('/api/session', {
+			method: 'POST', headers: { ...viaProxy, 'x-forwarded-for': address }, body: JSON.stringify(signInAs(nifi, change)),
+		});
+		expect((await signIn('10.1.2.3')).headers.getSetCookie()[0]?.includes('; Secure')).toBe(trusted);
+		for (let i = 0; i < 10; i++) await signIn('10.1.2.3', { password: 'wrong' });
+		expect((await signIn('10.1.2.3')).status).toBe(429);
+		expect((await signIn('10.9.9.9')).status).toBe(trusted ? 201 : 429);
+	});
+});
+
 describe('a session', () => {
 	it('of an older tab is not mixed up with a later sign-in in another tab', async () => {
 		const [dev, prod, app] = [await secured(), await secured(), await startApp(resources)];

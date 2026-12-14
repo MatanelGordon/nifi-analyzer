@@ -1,12 +1,13 @@
 import type { NiFiClient } from '../nifi/client.js';
 import { sleep } from '../nifi/client.js';
+import { describeError } from '../nifi/errors.js';
 import { createConnection, createPort, createProcessGroup, importVersionedFlow, renameProcessGroup } from '../nifi/mutations.js';
 import { getGroupFlow } from '../nifi/reads.js';
 import { listBuckets, listFlows, listFlowVersions, listRegistryClients, type FlowVersion } from '../nifi/registry.js';
-import { planConnection, type End } from './connect.js';
+import { findEnd, planConnection, relationshipsOf, type End, type Side } from './connect.js';
 import { bendsFor, freePosition } from './layout.js';
 import { ChangeError, describe, findComponent, type ComponentKind, type Found } from './resolve.js';
-import { capitalize, planState, StateError, type Action, type StatePlan } from './state.js';
+import { capitalize, fingerprint, planState, StateError, type Action, type StatePlan } from './state.js';
 import type { Step, StepOf } from './steps.js';
 
 /** What earlier steps of the same request created, by label. */
@@ -19,6 +20,8 @@ export interface PlannedStep {
 	readonly summary: string;
 	readonly warnings: readonly string[];
 	readonly label: string | null;
+	/** Fails when the step would no longer do what the summary says. Reads only, and runs before any step does. */
+	readonly verify?: () => Promise<void>;
 	/** Changes NiFi. Called only for an approved request. */
 	run(created: Created): Promise<StepResult>;
 }
@@ -28,8 +31,8 @@ const ALIAS = /^\$([a-z][a-z0-9_]*)$/i;
 /**
  * Checks a request against the live flow and describes it. Reads only.
  *
- * Names are resolved to ids here, so what runs later is exactly what was approved, even
- * if a component with the same name appears in between.
+ * Names are resolved to ids here, so what runs later is what was approved, even if a component
+ * with the same name appears in between. `verify` finds out when the component itself changed.
  */
 export async function planSteps(client: NiFiClient, steps: readonly Step[]): Promise<PlannedStep[]> {
 	const planned: PlannedStep[] = [];
@@ -94,17 +97,32 @@ async function target(client: NiFiClient, reference: string, kinds: readonly Com
 
 async function planSetState(client: NiFiClient, step: StepOf<'set_state'>, { labels, earlier }: Before): Promise<PlannedStep> {
 	const component = await target(client, step.component, ['PROCESSOR', 'PROCESS_GROUP', 'INPUT_PORT', 'OUTPUT_PORT', 'CONTROLLER_SERVICE'], labels);
-	if (component.known) {
-		const plan = await planStateAfter(client, component.known, step.action, earlier);
-		return { ...plan, label: null, run: async () => ({ text: await plan.run() }) };
+	const { known } = component;
+	if (known) {
+		const shown = await fingerprint(client, known, step.action);
+		const plan = await planStateAfter(client, known, step.action, earlier);
+		const alsoNew = known.kind === 'PROCESS_GROUP' && earlier.some(addsComponents) ? ['This includes what the steps before it add to the group.'] : [];
+		return {
+			...plan,
+			warnings: [...plan.warnings, ...alsoNew],
+			label: null,
+			async verify() {
+				if (await fingerprint(client, known, step.action) === shown) return;
+				throw new ChangeError(`${capitalize(describe(known))} has changed since you were asked.`);
+			},
+			run: async () => ({ text: await plan.run() }),
+		};
 	}
+	const isImported = earlier.some(other => other.do === 'import_flow' && `$${other.as}`.toLowerCase() === step.component.trim().toLowerCase());
 	return {
-		summary: `${capitalize(step.action)} ${component.text}`,
-		warnings: [],
+		summary: `${capitalize(step.action)} ${isImported ? 'everything in ' : ''}${component.text}`,
+		warnings: isImported ? ['What the flow contains is only known after the import.'] : [],
 		label: null,
 		run: async created => ({ text: await (await planState(client, component.get(created), step.action)).run() }),
 	};
 }
+
+const addsComponents = (step: Step): boolean => step.do === 'import_flow' || step.do === 'create_port' || (step.do === 'connect' && step.create_missing_ports);
 
 /**
  * A component often only gets ready through an earlier step: stop it and start it again, or
@@ -171,24 +189,25 @@ async function planImport(client: NiFiClient, step: StepOf<'import_flow'>, label
 		throw new ChangeError(`Flow “${source.flowName}” has no version ${step.version ?? ''}. Available: ${available}.`);
 	}
 	return {
-		summary: `Import “${source.flowName}” version ${version} from bucket “${source.bucketName}” into ${parent.text}${step.name ? ` as “${step.name}”` : ''}`,
+		summary: `Import “${source.flowName}” version ${version} from bucket “${source.bucketName}” of registry “${source.registryName}” into ${parent.text}${step.name ? ` as “${step.name}”` : ''}`,
 		warnings: [],
 		label: step.as ?? null,
 		async run(created) {
 			const flow = await getGroupFlow(client, parent.get(created).id);
 			const reference = { registryId: source.registryId, bucketId: source.bucketId, flowId: source.flowId, version };
 			const { id } = await importVersionedFlow(client, flow.id, reference, freePosition(flow, 'group'));
-			if (step.name) await renameProcessGroup(client, id, step.name);
+			// The flow is there by now, so failing here would invite importing it a second time.
+			const renaming = step.name ? await renameProcessGroup(client, id, step.name).then(() => '', (error: unknown) => ` It could not be renamed to “${step.name}”: ${describeError(error)}`) : '';
 			const imported = await getGroupFlow(client, id);
 			const ports = imported.ports.map(port => `${port.kind === 'INPUT_PORT' ? 'input' : 'output'} port “${port.name}”`);
 			const result = createdResult({ kind: 'PROCESS_GROUP', id, name: imported.name, groupId: flow.id, groupPath: pathOf(flow) });
-			return { ...result, text: `${result.text}. It has ${imported.processors.length} ${imported.processors.length === 1 ? 'processor' : 'processors'} at its top level${ports.length > 0 ? ` and ${ports.join(', ')}` : ''}. Nothing in it is running yet.` };
+			return { ...result, text: `${result.text}. It has ${imported.processors.length} ${imported.processors.length === 1 ? 'processor' : 'processors'} at its top level${ports.length > 0 ? ` and ${ports.join(', ')}` : ''}. Nothing in it is running yet.${renaming}` };
 		},
 	};
 }
 
 interface FlowSource {
-	readonly registryId: string; readonly bucketId: string; readonly bucketName: string;
+	readonly registryId: string; readonly registryName: string; readonly bucketId: string; readonly bucketName: string;
 	readonly flowId: string; readonly flowName: string; readonly version?: FlowVersion;
 }
 
@@ -200,7 +219,7 @@ async function findFlow(client: NiFiClient, step: StepOf<'import_flow'>): Promis
 	if (registries.length === 0) throw new ChangeError(step.registry ? `There is no registry client called “${step.registry}”.` : 'No NiFi Registry is connected to this NiFi.');
 
 	const buckets = (await Promise.all(registries.map(async registry =>
-		(await listBuckets(client, registry.id)).map(bucket => ({ ...bucket, registryId: registry.id }))
+		(await listBuckets(client, registry.id)).map(bucket => ({ ...bucket, registryId: registry.id, registryName: registry.name }))
 	))).flat();
 	const chosen = buckets.filter(matches(step.bucket));
 	if (chosen.length === 0) {
@@ -211,7 +230,7 @@ async function findFlow(client: NiFiClient, step: StepOf<'import_flow'>): Promis
 
 	const flows = (await Promise.all(chosen.map(async bucket =>
 		(await listFlows(client, bucket.registryId, bucket.id)).map(flow => ({
-			registryId: bucket.registryId, bucketId: bucket.id, bucketName: bucket.name, flowId: flow.id, flowName: flow.name,
+			registryId: bucket.registryId, registryName: bucket.registryName, bucketId: bucket.id, bucketName: bucket.name, flowId: flow.id, flowName: flow.name,
 		}))
 	))).flat();
 	const found = flows.filter(flow => matches(step.flow)({ id: flow.flowId, name: flow.flowName }));
@@ -227,32 +246,41 @@ async function planConnect(client: NiFiClient, step: StepOf<'connect'>, { labels
 	const kinds: readonly ComponentKind[] = ['PROCESSOR', 'PROCESS_GROUP', 'INPUT_PORT', 'OUTPUT_PORT', 'FUNNEL'];
 	const from = await target(client, step.from, kinds, labels);
 	const to = await target(client, step.to, kinds, labels);
+	const isOpen = (end: Target, portName: string | undefined): boolean => !end.known || mayUseNewPort(end.known, portName, earlier);
+	const show = async (end: Target, side: Side, portName: string | undefined): Promise<Pick<End, 'label'> & { readonly canvasId: string | null }> => {
+		if (end.known && !isOpen(end, portName)) return findEnd(client, end.known, side, portName, step.create_missing_ports);
+		return { label: `${end.text}${portName ? ` (port “${portName}”${step.create_missing_ports ? ', created if it is missing' : ''})` : ''}`, canvasId: null };
+	};
 	// With both ends known, problems surface now instead of after the approval.
-	const preview = from.known && to.known && !usesNewPort(step, earlier) ? await planConnection(client, from.known, to.known, step) : null;
-	const relationships = preview?.relationships ?? step.relationships ?? [];
+	const preview = from.known && to.known && !isOpen(from, step.from_port) && !isOpen(to, step.to_port) ? await planConnection(client, from.known, to.known, step) : null;
+	const relationships = preview?.relationships ?? (from.known ? await relationshipsOf(client, from.known, step.relationships) : step.relationships ?? []);
+	const source = preview?.source ?? await show(from, 'source', step.from_port);
+	const destination = preview?.destination ?? await show(to, 'destination', step.to_port);
+	// Many components share a name, so say where the arrow is drawn.
+	const canvasId = source.canvasId ?? destination.canvasId;
+	const place = canvasId ? ` in ${pathOf(await getGroupFlow(client, canvasId))}` : '';
 	const via = relationships.length > 0 ? ` for ${relationships.map(r => `“${r}”`).join(', ')}` : '';
-	const port = (name: string | undefined): string => (name ? ` (port “${name}”)` : '');
 	return {
-		summary: `Connect ${preview?.source.label ?? `${from.text}${port(step.from_port)}`} to ${preview?.destination.label ?? `${to.text}${port(step.to_port)}`}${via}`,
+		summary: `Connect ${source.label} to ${destination.label}${via}${place}`,
 		warnings: preview?.warnings ?? [],
 		label: null,
 		async run(created) {
 			// What was approved is done as it was shown, also if the ports of a group changed since.
-			const plan = preview ?? await planConnection(client, from.get(created), to.get(created), step);
+			const plan = preview ?? await planConnection(client, from.get(created), to.get(created), { ...step, relationships: [...relationships] });
 			const source = await ensurePort(client, plan.source);
 			const destination = await ensurePort(client, plan.destination);
 			const bends = bendsFor(await getGroupFlow(client, plan.source.canvasId), source, destination);
 			const { id } = await createConnection(client, plan.source.canvasId, source, destination, plan.relationships, bends);
-			const relationships = plan.relationships.length > 0 ? ` (${plan.relationships.join(', ')})` : '';
-			return { text: `Connected ${plan.source.label} to ${plan.destination.label}${relationships}, id ${id}` };
+			const chosen = plan.relationships.length > 0 ? ` (${plan.relationships.join(', ')})` : '';
+			return { text: `Connected ${plan.source.label} to ${plan.destination.label}${chosen}, id ${id}` };
 		},
 	};
 }
 
-/** An earlier step creates a port with the name this connection asks for, so the port cannot be found yet. */
-function usesNewPort(step: StepOf<'connect'>, earlier: readonly Step[]): boolean {
-	const wanted = [step.from_port, step.to_port].flatMap(name => (name ? [name.toLowerCase()] : []));
-	return earlier.some(other => other.do === 'create_port' && wanted.includes(other.name.toLowerCase()));
+/** An earlier step creates a port this connection may be about, so the port cannot be found yet. */
+function mayUseNewPort(end: Found, portName: string | undefined, earlier: readonly Step[]): boolean {
+	return end.kind === 'PROCESS_GROUP'
+		&& earlier.some(other => other.do === 'create_port' && (!portName || other.name.toLowerCase() === portName.toLowerCase()));
 }
 
 const PORT_READY_ATTEMPTS = 5;

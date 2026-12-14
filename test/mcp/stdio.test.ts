@@ -10,13 +10,16 @@ import { connectWith, type Person } from '../support/mcp.js';
 import { startProgram } from '../support/programs.js';
 import { addSampleFlow } from '../support/sample-flow.js';
 
+/** Starting a program takes half a second, and much longer while the machine is busy. */
+vi.setConfig({ testTimeout: 60_000 });
+
 const resources = useResources();
 const BRIDGE = 'src/mcp/stdio.ts';
 
-async function setUp() {
+async function setUp(settings: Readonly<Record<string, string>> = {}) {
 	const nifi = await resources.nifi();
 	addSampleFlow(nifi);
-	const app = await startApp(resources);
+	const app = await startApp(resources, settings);
 	const browser = app.browser();
 	await browser.signIn(nifi);
 	const { token } = (await browser.post('/mcp-token')).body as { token: string };
@@ -31,7 +34,7 @@ function connect(env: Readonly<Record<string, string>>, person?: Person) {
 
 describe('the bridge for AI clients that start a program', () => {
 	it('passes calls on and shows the questions of the server', async () => {
-		const { nifi, env } = await setUp();
+		const { nifi, env } = await setUp({ MCP_APPROVAL: 'auto' });
 		const ai = await connect(env, () => 'accept');
 		expect(ai.client.getServerVersion()?.name).toBe('nifi-analyzer');
 		expect((await ai.call('nifi_overview')).text).toContain('NiFi 1.28.0');
@@ -48,9 +51,24 @@ describe('the bridge for AI clients that start a program', () => {
 			const [change] = (await browser.get('/changes')).body as readonly ChangeRequest[];
 			if (!change) throw new Error('not there yet');
 			return change;
-		}, { interval: 10 });
+		}, { interval: 10, timeout: 30_000 });
 		await browser.post(`/changes/${id}`, { decision: 'reject' });
 		expect((await answer).text).toContain('The user rejected this.');
+	});
+
+	it('goes on when NiFi Analyzer has lost the session, as after a restart', async () => {
+		const { app, browser, env } = await setUp();
+		const ai = await connect(env);
+		expect((await ai.call('nifi_overview')).text).toContain('NiFi 1.28.0');
+		// Twenty newer sessions push this one out.
+		const open = () => fetch(`${app.url}/mcp`, {
+			method: 'POST', headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json', authorization: `Bearer ${env.NIFI_MCP_TOKEN}` },
+			body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'x', version: '1' } } }),
+		}).then(response => response.text());
+		await Promise.all(Array.from({ length: 20 }, open));
+		expect((await Promise.all([ai.call('nifi_overview'), ai.call('nifi_overview')])).map(answer => answer.text)).toEqual(Array(2).fill(expect.stringContaining('NiFi 1.28.0')));
+		await browser.delete('/mcp-token');
+		await expect(ai.call('nifi_overview')).rejects.toThrow(/no longer valid|Unauthorized/);
 	});
 
 	it('answers with an error instead of silence when the key is refused or nobody is there', async () => {
@@ -72,7 +90,7 @@ describe('the bridge for AI clients that start a program', () => {
 		const { env } = await setUp();
 		const program = startProgram(resources, BRIDGE, { env });
 		program.process.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'x', version: '1' } } })}\n`);
-		await expect.poll(program.output, { timeout: 10_000 }).toContain('"serverInfo"');
+		await expect.poll(program.output, { timeout: 30_000 }).toContain('"serverInfo"');
 		// Anything else on this channel would break the protocol.
 		for (const line of program.output().trim().split('\n')) expect(() => JSON.parse(line) as unknown).not.toThrow();
 		program.process.stdin.end();

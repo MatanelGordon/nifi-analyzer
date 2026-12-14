@@ -64,8 +64,9 @@ export function fromNetworkError(error: AxiosError, host: string): NiFiError {
 			options
 		);
 	}
-	if (code === 'ECONNABORTED' || code === 'ETIMEDOUT') {
-		return new NiFiError('timeout', `${host} did not answer in time.`, undefined, options);
+	if (code === 'ECONNABORTED' || code === 'ETIMEDOUT') return tooSlow(host, error);
+	if (/^maxContentLength/.test(error.message)) {
+		return new NiFiError('not-nifi', `${host} answered with far more data than NiFi does. Check the address.`, undefined, options);
 	}
 	if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') {
 		return new NiFiError(
@@ -87,6 +88,33 @@ export function fromNetworkError(error: AxiosError, host: string): NiFiError {
 		return new NiFiError('unreachable', `${host} does not speak HTTPS on this port. Try http:// instead.`, undefined, options);
 	}
 	return new NiFiError('unreachable', `Could not reach ${host}: ${error.message}`, undefined, options);
+}
+
+export function tooSlow(host: string, cause: unknown): NiFiError {
+	return new NiFiError('timeout', `${host} did not answer in time.`, undefined, { cause });
+}
+
+export function notNiFi(host: string, status?: number): NiFiError {
+	return new NiFiError('not-nifi', `${host} answered, but not like a NiFi API. Check the address, or whether a login page sits in front of NiFi.`, status);
+}
+
+/** Not followed, because the password would go there too. */
+export function redirected(host: string, location: unknown): NiFiError {
+	const target = typeof location === 'string' && URL.canParse(location) ? new URL(location) : null;
+	if (!target || target.host === host) return notNiFi(host);
+	return new NiFiError('not-nifi', `${host} sends visitors on to ${target.origin}. If that is your NiFi, enter that address instead.`);
+}
+
+/** Codes of failures that happen before anything has been sent. */
+const NOT_SENT_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'EPROTO', ...CERTIFICATE_CODES]);
+const GATEWAY_STATUSES = new Set([502, 504]);
+
+/** Whether NiFi may have carried out a request although this failure came back. */
+export function mayHaveHappened(error: unknown): boolean {
+	if (!(error instanceof NiFiError)) return false;
+	if (error.status !== undefined) return GATEWAY_STATUSES.has(error.status);
+	const code = (error.cause as { code?: unknown } | undefined)?.code;
+	return (error.kind === 'timeout' || error.kind === 'unreachable') && !(typeof code === 'string' && NOT_SENT_CODES.has(code));
 }
 
 export function fromResponse(status: number, body: unknown, host: string): NiFiError {

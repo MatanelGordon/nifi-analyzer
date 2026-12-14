@@ -19,6 +19,20 @@ export interface StatePlan {
 const SETTLE_TIMEOUT_MS = 15_000;
 const SETTLE_INTERVAL_MS = 500;
 
+/**
+ * Changes whenever NiFi would do something else than what a person was shown: the component was
+ * edited, started or stopped, or a group has another number of components to act on.
+ */
+export async function fingerprint(client: NiFiClient, component: Found, action: Action): Promise<string> {
+	if (component.kind === 'PROCESS_GROUP') return String(affectedBy(action, await readGroup(client, component.id)));
+	const { revision } = await client.get<{ revision?: { version?: number } }>(`/${PATHS[component.kind]}/${component.id}`);
+	return String(revision?.version);
+}
+
+const PATHS: Readonly<Record<Exclude<Found['kind'], 'PROCESS_GROUP'>, string>> = {
+	PROCESSOR: 'processors', INPUT_PORT: 'input-ports', OUTPUT_PORT: 'output-ports', CONTROLLER_SERVICE: 'controller-services', FUNNEL: 'funnels',
+};
+
 export function planState(client: NiFiClient, component: Found, action: Action): Promise<StatePlan> {
 	switch (component.kind) {
 		case 'PROCESS_GROUP': return planGroup(client, component, action);
@@ -37,8 +51,7 @@ async function readRunnable(client: NiFiClient, kind: RunnableKind, id: string):
 		const processor = toProcessor(await client.get<ProcessorEntityDto>(`/processors/${id}`), '');
 		return { status: processor.status, problems: processor.validationErrors, threads: processor.throughput.activeThreads };
 	}
-	const path = kind === 'INPUT_PORT' ? 'input-ports' : 'output-ports';
-	const port = toPort(await client.get<PortEntityDto>(`/${path}/${id}`), kind, '');
+	const port = toPort(await client.get<PortEntityDto>(`/${PATHS[kind]}/${id}`), kind, '');
 	return { status: port.status, problems: port.validationErrors, threads: port.throughput.activeThreads };
 }
 
@@ -98,9 +111,12 @@ async function readGroup(client: NiFiClient, id: string): Promise<GroupCounts> {
 	return toProcessGroup(await client.get<GroupEntityDto>(`/process-groups/${id}`), null);
 }
 
+const affectedBy = (action: Action, counts: GroupCounts): number =>
+	({ start: counts.stopped, stop: counts.running, enable: counts.disabled, disable: counts.stopped + counts.invalid })[action];
+
 async function planGroup(client: NiFiClient, component: Found, action: Action): Promise<StatePlan> {
 	const counts = await readGroup(client, component.id);
-	const affected = { start: counts.stopped, stop: counts.running, enable: counts.disabled, disable: counts.stopped + counts.invalid }[action];
+	const affected = affectedBy(action, counts);
 	const current = `${counts.running} running, ${counts.stopped} stopped, ${counts.invalid} invalid, ${counts.disabled} disabled`;
 	if (affected === 0) throw new StateError(`There is nothing to ${action} in ${describe(component)} (${current}).`);
 

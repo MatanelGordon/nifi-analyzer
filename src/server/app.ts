@@ -37,6 +37,8 @@ export function createApp(config: AppConfig): App {
 
 	const app = express();
 	app.disable('x-powered-by');
+	// The proxy right in front of the app adds the real address and protocol of the browser.
+	if (config.trustProxy) app.set('trust proxy', 1);
 	app.use(helmet({
 		contentSecurityPolicy: {
 			directives: {
@@ -81,6 +83,7 @@ export function createApp(config: AppConfig): App {
 			mcp.close();
 			approvals.close();
 			jobs.close();
+			connections.close();
 		},
 	};
 }

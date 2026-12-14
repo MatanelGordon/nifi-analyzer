@@ -22,7 +22,7 @@ describe('connecting two processors', () => {
 	it('uses the relationships asked for, in any letters', async () => {
 		const { connect, ids } = await sample();
 		const { change, connection } = await connect({ from: 'Slow enrich', to: 'Audit log', relationships: ['failure'] });
-		expect(change.steps[0]).toMatchObject({ summary: 'Connect “Slow enrich” to “Audit log” for “Failure”', state: 'done' });
+		expect(change.steps[0]).toMatchObject({ summary: 'Connect “Slow enrich” to “Audit log” for “Failure” in NiFi Flow / Deliver', state: 'done' });
 		expect(connection).toMatchObject({ groupId: ids.deliverId, sourceId: ids.slowId, destinationId: ids.auditId, relationships: ['Failure'] });
 		expect(change.steps[0]?.result).toBe(`Connected “Slow enrich” to “Audit log” (Failure), id ${connection?.id}`);
 	});
@@ -30,7 +30,7 @@ describe('connecting two processors', () => {
 	it('picks “success” on its own, or the only one there is, and otherwise asks', async () => {
 		const { nifi, ids, look, refusal } = await sample();
 		nifi.flow.addProcessor({ groupId: ids.deliverId, name: 'Odd', relationships: [{ name: 'only' }] });
-		expect((await look({ from: 'Odd', to: 'Audit log' })).summaries).toEqual(['Connect “Odd” to “Audit log” for “only”']);
+		expect((await look({ from: 'Odd', to: 'Audit log' })).summaries).toEqual(['Connect “Odd” to “Audit log” for “only” in NiFi Flow / Deliver']);
 		expect((await look({ from: 'Audit log', to: 'Odd' })).summaries[0]).toContain('for “success”');
 		expect(await refusal({ from: 'Slow enrich', to: 'Odd' })).toBe('Say which relationships of “Slow enrich” to connect. It has: “Response”, “Failure” (auto-terminated).');
 		expect(await refusal({ from: 'Slow enrich', to: 'Odd', relationships: ['nope'] })).toContain('has no relationship “nope”. It has: “Response”');
@@ -57,7 +57,7 @@ describe('connecting process groups', () => {
 	it('uses their only fitting ports', async () => {
 		const { nifi, ids, connect } = await sample();
 		const { change, connection } = await connect({ from: 'Ingest', to: 'Deliver' });
-		expect(change.steps[0]).toMatchObject({ summary: 'Connect group “Ingest” (output port “orders”) to group “Deliver” (input port “in”)', warnings: ['There already is a connection between them (orders).'], state: 'done' });
+		expect(change.steps[0]).toMatchObject({ summary: 'Connect group “Ingest” (output port “orders”) to group “Deliver” (input port “in”) in NiFi Flow', warnings: ['There already is a connection between them (orders).'], state: 'done' });
 		expect(connection).toMatchObject({ groupId: nifi.flow.rootId, sourceId: ids.ordersOutId, destinationId: ids.ordersInId });
 	});
 
@@ -74,7 +74,7 @@ describe('connecting process groups', () => {
 		expect(await refusal({ from: 'Billing', to: 'Ingest' })).toBe('Group “Billing” has no output port. Set from_port to a name and create_missing_ports to true to add one.');
 
 		const { change, connection } = await connect({ from: 'Billing', to: 'Ingest', from_port: 'invoices', to_port: 'invoices', create_missing_ports: true });
-		expect(change.steps[0]).toMatchObject({ summary: 'Connect group “Billing” (new output port “invoices”) to group “Ingest” (new input port “invoices”)', state: 'done' });
+		expect(change.steps[0]).toMatchObject({ summary: 'Connect group “Billing” (new output port “invoices”) to group “Ingest” (new input port “invoices”) in NiFi Flow', state: 'done' });
 		const [source, destination] = [nifi.flow.ports.get(connection?.sourceId ?? ''), nifi.flow.ports.get(connection?.destinationId ?? '')];
 		expect(source).toMatchObject({ groupId: ids.billingId, kind: 'OUTPUT_PORT', name: 'invoices' });
 		expect(destination).toMatchObject({ groupId: ids.ingestId, kind: 'INPUT_PORT', name: 'invoices' });
@@ -83,7 +83,7 @@ describe('connecting process groups', () => {
 	it('accepts the ports themselves, seen from the canvas around the groups', async () => {
 		const { nifi, connect } = await sample();
 		const { change, connection } = await connect({ from: 'Ingest / orders', to: 'Deliver / in' });
-		expect(change.steps[0]).toMatchObject({ summary: 'Connect “orders” of group “Ingest” to “in” of group “Deliver”', state: 'done' });
+		expect(change.steps[0]).toMatchObject({ summary: 'Connect “orders” of group “Ingest” to “in” of group “Deliver” in NiFi Flow', state: 'done' });
 		expect(connection?.groupId).toBe(nifi.flow.rootId);
 	});
 

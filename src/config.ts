@@ -31,7 +31,8 @@ const environment = z.object({
 	NIFI_CA_FILE: text.optional(),
 	MCP_TOKEN: text.optional(),
 	MCP_READ_ONLY: flag.default(false),
-	MCP_APPROVAL: z.enum(['auto', 'web']).default('auto'),
+	MCP_APPROVAL: z.enum(['web', 'auto']).default('web'),
+	TRUST_PROXY: flag.default(false),
 	/** Allows `POST /update-llm`. The endpoint is off without it. */
 	PASSWORD: text.optional(),
 });
@@ -42,6 +43,8 @@ export interface AppConfig {
 	readonly dataDir: string;
 	readonly analysisTtlMs: number;
 	readonly maxParallelAnalyses: number;
+	/** Whether a proxy sits in front of the app, whose X-Forwarded headers can be believed. */
+	readonly trustProxy: boolean;
 	readonly nifi: {
 		readonly url: string | undefined;
 		readonly username: string | undefined;
@@ -49,7 +52,7 @@ export interface AppConfig {
 		readonly verifyTls: boolean;
 		readonly caFile: string | undefined;
 	};
-	readonly mcp: { readonly token: string | undefined; readonly readOnly: boolean; readonly approval: 'auto' | 'web' };
+	readonly mcp: { readonly token: string | undefined; readonly readOnly: boolean; readonly approval: 'web' | 'auto' };
 	readonly llmUpdatePassword: string | undefined;
 }
 
@@ -79,6 +82,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 		dataDir: path.resolve(values.DATA_DIR),
 		analysisTtlMs: values.ANALYSIS_TTL_HOURS * 3_600_000,
 		maxParallelAnalyses: values.MAX_PARALLEL_ANALYSES,
+		trustProxy: values.TRUST_PROXY,
 		nifi: {
 			url: values.NIFI_URL,
 			username: values.NIFI_USERNAME,

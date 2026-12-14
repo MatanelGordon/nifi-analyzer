@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import axios, { AxiosError, type AxiosInstance, type AxiosResponse } from 'axios';
-import { fromNetworkError, fromResponse, isRejectedHost, isTransient, looksLikeHtml, NiFiError, rejectedHost } from './errors.js';
+import { fromNetworkError, fromResponse, isRejectedHost, isTransient, looksLikeHtml, NiFiError, notNiFi, redirected, rejectedHost, tooSlow } from './errors.js';
 import { createLimiter } from './limiter.js';
 import { normalizeNiFiUrl } from './url.js';
 
@@ -25,7 +25,10 @@ export type Query = Readonly<Record<string, string | number | boolean | undefine
 export interface RequestOptions {
 	readonly query?: Query;
 	readonly signal?: AbortSignal | undefined;
+	/** For the whole answer. Without it, only silence ends a request early. */
 	readonly timeoutMs?: number;
+	/** A larger answer is refused. For addresses where NiFi only says a few words. */
+	readonly maxBytes?: number;
 	/** Whether to try again when NiFi is briefly unavailable. Without it, only reads are repeated. */
 	readonly retry?: boolean;
 }
@@ -45,7 +48,13 @@ export interface NiFiClient {
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 type Auth = { readonly kind: 'token'; readonly token: string; readonly expiresAt: number } | { readonly kind: 'none' };
 
+/** How long NiFi may be silent. */
 const DEFAULT_TIMEOUT_MS = 60_000;
+/** How long one answer may take altogether. Without it, a server that sends a byte now and then is never given up. */
+const MAX_DURATION_MS = 10 * 60_000;
+/** Far above any real answer, so that a broken or hostile server cannot fill the memory. */
+const MAX_ANSWER_BYTES = 256 * 1024 * 1024;
+export const SMALL_ANSWER_BYTES = 1024 * 1024;
 const DEFAULT_CONCURRENCY = 8;
 const DEFAULT_RETRY_DELAYS_MS = [500, 1500, 4000];
 /** Used when the token does not say when it expires. */
@@ -80,6 +89,7 @@ export function createNiFiClient(options: NiFiClientOptions): NiFiClient {
 	let stickyCookies: Readonly<Record<string, string>> = {};
 
 	async function send<T>(method: Method, path: string, body: unknown, request: RequestOptions, headers: Record<string, string>): Promise<AxiosResponse<T>> {
+		const timeUp = AbortSignal.timeout(request.timeoutMs ?? MAX_DURATION_MS);
 		try {
 			const response = await transport.request<T>({
 				method,
@@ -87,12 +97,14 @@ export function createNiFiClient(options: NiFiClientOptions): NiFiClient {
 				data: body,
 				headers: { ...cookieHeader(stickyCookies), ...headers },
 				...(request.query && { params: request.query }),
-				...(request.signal && { signal: request.signal }),
+				signal: request.signal ? AbortSignal.any([request.signal, timeUp]) : timeUp,
 				...(request.timeoutMs && { timeout: request.timeoutMs }),
+				...(request.maxBytes && { maxContentLength: request.maxBytes }),
 			});
 			stickyCookies = { ...stickyCookies, ...readStickyCookies(response) };
 			return response;
 		} catch (error) {
+			if (timeUp.aborted && !request.signal?.aborted) throw tooSlow(host, error);
 			throw error instanceof AxiosError ? fromNetworkError(error, host) : error;
 		}
 	}
@@ -100,7 +112,7 @@ export function createNiFiClient(options: NiFiClientOptions): NiFiClient {
 	async function authenticate(): Promise<Auth> {
 		if (!username) return { kind: 'none' };
 		const form = new URLSearchParams({ username, password }).toString();
-		const response = await send<string>('POST', '/access/token', form, {}, { 'Content-Type': 'application/x-www-form-urlencoded' });
+		const response = await send<string>('POST', '/access/token', form, { maxBytes: SMALL_ANSWER_BYTES }, { 'Content-Type': 'application/x-www-form-urlencoded' });
 
 		// An unsecured NiFi has no login and says so with a conflict.
 		if (response.status === 409 && url.startsWith('http:')) return { kind: 'none' };
@@ -186,13 +198,18 @@ function createTransport(url: string, options: NiFiClientOptions): AxiosInstance
 			...(options.caFile && { ca: readFileSync(options.caFile) }),
 		}),
 		validateStatus: () => true,
+		// The password must only go to the address the person gave, not where a redirect or the
+		// proxy settings of this computer point to.
+		maxRedirects: 0,
+		proxy: false,
 		maxBodyLength: Infinity,
-		maxContentLength: Infinity,
+		maxContentLength: MAX_ANSWER_BYTES,
 	});
 }
 
 function unwrap<T>(response: AxiosResponse<T>, host: string): T {
 	const { status, data } = response;
+	if (status >= 300 && status < 400) throw redirected(host, response.headers.location);
 	if (status < 200 || status >= 300) throw fromResponse(status, data, host);
 	// NiFi 1.x reports a rejected host name as an HTML page with status 200, and a
 	// single sign-on proxy answers with its login page.
@@ -200,10 +217,6 @@ function unwrap<T>(response: AxiosResponse<T>, host: string): T {
 		throw isRejectedHost(data) ? rejectedHost(host, status) : notNiFi(host);
 	}
 	return data;
-}
-
-export function notNiFi(host: string, status?: number): NiFiError {
-	return new NiFiError('not-nifi', `${host} answered, but not like a NiFi API. Check the address, or whether a login page sits in front of NiFi.`, status);
 }
 
 function authHeader(auth: Auth): Record<string, string> {

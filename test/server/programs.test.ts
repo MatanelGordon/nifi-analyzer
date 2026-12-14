@@ -1,28 +1,41 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { useResources } from '../support/cleanup.js';
 import { LOGIN } from '../support/client.js';
 import { rows } from '../support/database.js';
 import { startProgram } from '../support/programs.js';
 import { addSampleFlow } from '../support/sample-flow.js';
 
+/** Starting a program takes half a second, and much longer while the machine is busy. */
+vi.setConfig({ testTimeout: 60_000 });
+
 const resources = useResources();
 const SERVER = 'src/server/index.ts';
 const CLI = 'src/cli.ts';
 
-/** A port that was free a moment ago. */
+const LOWEST_PORT = 20_000;
+const PORTS = 20_000;
+
+/** A free port below those the system hands out, so that no other test takes it in the meantime. */
 async function freePort(): Promise<number> {
-	const nifi = await resources.nifi();
-	await nifi.stop();
-	return Number(new URL(nifi.url).port);
+	const port = LOWEST_PORT + Math.floor(Math.random() * PORTS);
+	const probe = createServer();
+	const isFree = await new Promise<boolean>(resolve => {
+		probe.once('error', () => resolve(false));
+		probe.listen(port, '127.0.0.1', () => resolve(true));
+	});
+	if (!isFree) return freePort();
+	await new Promise(resolve => probe.close(resolve));
+	return port;
 }
 
 describe('the server program', () => {
 	it('starts, answers, and stops when asked to', async () => {
 		const port = await freePort();
 		const server = startProgram(resources, SERVER, { env: { PORT: String(port), HOST: '127.0.0.1', DATA_DIR: resources.tempDir(), MCP_READ_ONLY: 'true' } });
-		await expect.poll(server.output, { timeout: 10_000 }).toContain(`is ready on http://localhost:${port}`);
+		await expect.poll(server.output, { timeout: 30_000 }).toContain(`is ready on http://localhost:${port}`);
 		expect(server.output()).toContain(`http://localhost:${port}/mcp (read-only)`);
 		expect((await fetch(`http://127.0.0.1:${port}/health`)).status).toBe(200);
 		server.process.kill('SIGTERM');

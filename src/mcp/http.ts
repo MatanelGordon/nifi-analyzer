@@ -23,6 +23,8 @@ interface McpSession { readonly owner: string; readonly transport: StreamableHTT
 const IDLE_MS = 8 * 3_600_000;
 const SWEEP_INTERVAL_MS = 10 * 60_000;
 const MAX_SESSIONS = 200;
+/** One user with a client that never says goodbye must not push out the others. */
+const MAX_SESSIONS_PER_OWNER = 20;
 /** JSON-RPC codes for errors outside a tool call. */
 const UNAUTHORIZED = -32001;
 const SESSION_NOT_FOUND = -32001;
@@ -30,7 +32,12 @@ const BAD_REQUEST = -32000;
 
 /** The MCP endpoint (Streamable HTTP). Every request needs a token, not just the first. */
 export function createMcpEndpoint({ connectionFor, contextFor }: McpHttpOptions): McpEndpoint {
+	/** Least recently used first. */
 	const sessions = new Map<string, McpSession>();
+	const touch = (id: string, session: Omit<McpSession, 'lastUsedAt'>): void => {
+		sessions.delete(id);
+		sessions.set(id, { ...session, lastUsedAt: Date.now() });
+	};
 
 	const end = (id: string): void => {
 		const session = sessions.get(id);
@@ -43,11 +50,12 @@ export function createMcpEndpoint({ connectionFor, contextFor }: McpHttpOptions)
 	sweeper.unref();
 
 	async function open(connection: Connection): Promise<StreamableHTTPServerTransport> {
-		const oldest = sessions.keys().next().value;
-		if (sessions.size >= MAX_SESSIONS && oldest) end(oldest);
-		const transport = new StreamableHTTPServerTransport({
+		const own = [...sessions].filter(([, session]) => session.owner === connection.owner);
+		const [oldest] = own.length >= MAX_SESSIONS_PER_OWNER ? own : sessions.size >= MAX_SESSIONS ? [...sessions] : [];
+		if (oldest) end(oldest[0]);
+		const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
 			sessionIdGenerator: randomUUID,
-			onsessioninitialized: id => void sessions.set(id, { owner: connection.owner, transport, lastUsedAt: Date.now() }),
+			onsessioninitialized: id => touch(id, { owner: connection.owner, transport }),
 			onsessionclosed: id => void sessions.delete(id),
 		});
 		await createMcpServer(contextFor(connection)).connect(transport as Parameters<ReturnType<typeof createMcpServer>['connect']>[0]);
@@ -69,7 +77,7 @@ export function createMcpEndpoint({ connectionFor, contextFor }: McpHttpOptions)
 			const session = sessions.get(id);
 			// 404 tells the client to start over, for example after a restart of this server.
 			if (session?.owner !== connection.owner) return fail(res, 404, SESSION_NOT_FOUND, 'Session not found.');
-			sessions.set(id, { ...session, lastUsedAt: Date.now() });
+			touch(id, session);
 			return session.transport.handleRequest(req, res, req.body);
 		},
 		disconnect(owner) {

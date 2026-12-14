@@ -69,7 +69,7 @@ describe('a plan of several steps', () => {
 			'Create process group “Archive” in process group “NiFi Flow”',
 			'Create input port “events” in the new “Archive”',
 			'Create process group “Cold storage” in the new “Archive”',
-			'Connect process group “Ingest” in NiFi Flow (port “orders”) to the new “Archive” (port “events”)',
+			'Connect group “Ingest” (output port “orders”) to the new “Archive” (port “events”) in NiFi Flow',
 		]);
 
 		const { state, steps } = await carryOut(client, ...PLAN);
@@ -83,9 +83,31 @@ describe('a plan of several steps', () => {
 	it('can change the state of what it created', async () => {
 		const { nifi, client } = await sample();
 		const { steps } = await carryOut(client, { do: 'import_flow', as: 'audit', flow: 'audit-trail' }, { do: 'set_state', component: '$audit', action: 'start' });
-		expect(steps[1]).toMatchObject({ summary: 'Start the new “audit-trail”', state: 'done' });
+		expect(steps[1]).toMatchObject({ summary: 'Start everything in the new “audit-trail”', warnings: ['What the flow contains is only known after the import.'], state: 'done' });
 		const audit = groupCalled(nifi, 'audit-trail');
 		expect([...nifi.flow.processors.values()].filter(p => p.groupId === audit?.id).map(p => p.state)).toEqual(['RUNNING', 'RUNNING']);
+	});
+
+	it('tells everything that will be connected and created, also when one end is new', async () => {
+		const { client } = await sample();
+		const archive = { do: 'create_group', as: 'archive', name: 'Archive' };
+		const connect = async (step: object, ...before: readonly object[]) => (await preview(client, archive, ...before, { do: 'connect', to: '$archive', ...step })).summaries.at(-1);
+		expect(await connect({ from: 'Ingest', to_port: 'events', create_missing_ports: true }))
+			.toBe('Connect group “Ingest” (output port “orders”) to the new “Archive” (port “events”, created if it is missing) in NiFi Flow');
+		expect(await connect({ from: 'Deliver', from_port: 'late', create_missing_ports: true })).toContain('Connect group “Deliver” (new output port “late”) to');
+		expect(await connect({ from: 'Deliver' }, { do: 'create_port', direction: 'output', name: 'late', group: 'Deliver' })).toBe('Connect process group “Deliver” in NiFi Flow to the new “Archive”');
+		expect((await failureOf(connect({ from: 'Deliver' }))).message).toContain('has no output port');
+		// The relationship nobody named is chosen now, so that it can be approved.
+		const { summaries } = await preview(client, { do: 'create_port', as: 'out', direction: 'output', name: 'late', group: 'Deliver' }, { do: 'connect', from: 'Audit log', to: '$out' });
+		expect(summaries[1]).toBe('Connect “Audit log” to the new “late” for “success” in NiFi Flow / Deliver');
+	});
+
+	it('that starts a group says that new components are part of it', async () => {
+		const { nifi, client, ids } = await sample();
+		nifi.flow.addProcessor({ groupId: ids.deliverId, name: 'Waiting' });
+		const start = { do: 'set_state', component: 'Deliver', action: 'start' };
+		expect(await preview(client, start)).toEqual({ summaries: ['Start everything in process group “Deliver” in NiFi Flow: 1 component'], warnings: [] });
+		expect((await preview(client, { do: 'import_flow', flow: 'audit-trail', parent: 'Deliver' }, start)).warnings).toEqual(['This includes what the steps before it add to the group.']);
 	});
 
 	it('is refused as a whole when one step cannot work, naming that step', async () => {
@@ -109,6 +131,15 @@ describe('a plan of several steps', () => {
 		expect(change.steps[0]?.result).toContain(groupCalled(nifi, 'Archive')?.id);
 		expect(change.steps[1]?.result).toBe(change.error);
 		expect(nifi.changes).toHaveLength(2);
+	});
+
+	it.each([
+		['the connection was cut', { reset: true }, true], ['a proxy gave up', { status: 504, body: 'Gateway timeout' }, true],
+		['NiFi refused', { status: 409, body: 'Not now.' }, false],
+	])('says when it may have worked although %s', async (_, fault, expected) => {
+		const { nifi, client } = await sample();
+		nifi.fail({ method: 'POST', path: /process-groups$/, ...fault });
+		expect((await carryOut(client, { do: 'create_group', name: 'A' })).error?.includes('may have made this change all the same')).toBe(expected);
 	});
 
 	it('does not repeat a change whose answer got lost', async () => {

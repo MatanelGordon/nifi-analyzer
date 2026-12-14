@@ -23,7 +23,7 @@ describe('importing a versioned flow', () => {
 	it('takes the latest version and says what came with it', async () => {
 		const { nifi, client, ids } = await sample();
 		const { steps: [step] } = await carryOut(client, { do: 'import_flow', flow: 'Audit-Trail', parent: 'Deliver' });
-		expect(step?.summary).toBe('Import “audit-trail” version 2 from bucket “shared-flows” into process group “Deliver” in NiFi Flow');
+		expect(step?.summary).toBe('Import “audit-trail” version 2 from bucket “shared-flows” of registry “Shared registry” into process group “Deliver” in NiFi Flow');
 		const group = [...nifi.flow.groups.values()].at(-1);
 		expect(group).toMatchObject({ name: 'audit-trail', groupId: ids.deliverId, versionControl: { version: 2 } });
 		expect(step?.result).toBe(`Created process group “audit-trail” in NiFi Flow / Deliver, id ${group?.id}. It has 2 processors at its top level and input port “events”, output port “done”. Nothing in it is running yet.`);
@@ -32,9 +32,17 @@ describe('importing a versioned flow', () => {
 	it.each([1, '1'])('takes the version asked for, as number or text (%j), and can rename the group', async version => {
 		const { nifi, client } = await sample();
 		const { steps: [step] } = await carryOut(client, { do: 'import_flow', flow: 'flow-1', version, name: 'Audit of returns' });
-		expect(step?.summary).toBe('Import “audit-trail” version 1 from bucket “shared-flows” into process group “NiFi Flow” as “Audit of returns”');
+		expect(step?.summary).toBe('Import “audit-trail” version 1 from bucket “shared-flows” of registry “Shared registry” into process group “NiFi Flow” as “Audit of returns”');
 		expect([...nifi.flow.groups.values()].at(-1)).toMatchObject({ name: 'Audit of returns', versionControl: { version: 1 } });
 		expect(step?.result).toContain('It has 1 processor at its top level and input port “events”.');
+	});
+
+	it('that cannot be renamed afterwards is there all the same, so nobody should import it again', async () => {
+		const { nifi, client } = await sample();
+		nifi.fail({ method: 'PUT', path: /process-groups\/[^/]+$/, status: 409, body: 'Not now.' });
+		const { state, steps: [step] } = await carryOut(client, { do: 'import_flow', flow: 'audit-trail', name: 'Audit of returns' });
+		expect(state).toBe('done');
+		expect(step?.result).toMatch(/^Created process group “audit-trail” .* It could not be renamed to “Audit of returns”: Not now\.$/);
 	});
 
 	it('keeps parameter contexts that exist already', async () => {
@@ -46,7 +54,7 @@ describe('importing a versioned flow', () => {
 
 	it('knows versions from Git, which are commits', async () => {
 		const { client } = await sample([{ id: 'git', name: 'GitHub', buckets: [{ id: 'b', name: 'main', flows: [flow('f', 'orders', 'c0ffee1', 'deadbee')] }] }]);
-		expect((await preview(client, { do: 'import_flow', flow: 'orders' })).summaries).toEqual(['Import “orders” version deadbee from bucket “main” into process group “NiFi Flow”']);
+		expect((await preview(client, { do: 'import_flow', flow: 'orders' })).summaries).toEqual(['Import “orders” version deadbee from bucket “main” of registry “GitHub” into process group “NiFi Flow”']);
 		expect((await preview(client, { do: 'import_flow', flow: 'orders', version: 'c0ffee1' })).summaries[0]).toContain('version c0ffee1');
 	});
 

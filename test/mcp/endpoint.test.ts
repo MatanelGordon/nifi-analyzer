@@ -80,19 +80,29 @@ describe('the MCP endpoint', () => {
 		expect((await raw(LIST, { 'mcp-session-id': second })).status).toBe(401);
 	});
 
-	it('makes room for new sessions by closing the oldest', async () => {
-		const { raw, openSession } = await setUp();
-		const first = await openSession();
-		const second = await openSession();
-		await Promise.all(Array.from({ length: 199 }, openSession));
-		expect((await raw(LIST, { 'mcp-session-id': first })).status).toBe(404);
-		expect((await raw(LIST, { 'mcp-session-id': second })).status).toBe(200);
+	it('makes room for new sessions by closing the one that was not used for longest, of the same user only', async () => {
+		const { app, raw, openSession } = await setUp();
+		const [inUse, forgotten] = [await openSession(), await openSession()];
+		await Promise.all(Array.from({ length: 18 }, openSession));
+		expect((await raw(LIST, { 'mcp-session-id': inUse })).status).toBe(200);
+
+		const other = app.browser();
+		await other.signIn(await resources.nifi({ login: LOGIN }));
+		const { token } = (await other.post('/mcp-token')).body as { token: string };
+		const authorization = `Bearer ${token}`;
+		const foreign = (await raw(INITIALIZE, { authorization })).headers.get('mcp-session-id') ?? '';
+		expect((await raw(LIST, { 'mcp-session-id': forgotten })).status).toBe(200);
+
+		await Promise.all(Array.from({ length: 19 }, openSession));
+		expect((await raw(LIST, { 'mcp-session-id': inUse })).status).toBe(404);
+		expect((await raw(LIST, { 'mcp-session-id': forgotten })).status).toBe(200);
+		expect((await raw(LIST, { authorization, 'mcp-session-id': foreign })).status).toBe(200);
 	});
 });
 
 describe('approval over HTTP', () => {
 	it('reaches the user through the AI client', async () => {
-		const { nifi, ids, connect } = await setUp();
+		const { nifi, ids, connect } = await setUp({ MCP_APPROVAL: 'auto' });
 		const ai = await connect(() => 'accept');
 		// The channel for questions opens right after the handshake.
 		await ai.call('nifi_overview');
@@ -102,29 +112,29 @@ describe('approval over HTTP', () => {
 	});
 
 	it('also works for the question when the user of the AI client says no', async () => {
-		const { nifi, connect } = await setUp();
+		const { nifi, connect } = await setUp({ MCP_APPROVAL: 'auto' });
 		const ai = await connect(() => 'decline');
 		await ai.call('nifi_overview');
 		expect((await ai.call('nifi_create_group', { name: 'Archive' })).text).toContain('The user rejected this.');
 		expect(nifi.changes).toEqual([]);
 	});
 
-	it('is always left to the web page with MCP_APPROVAL=web', async () => {
-		const { browser, connect } = await setUp({ MCP_APPROVAL: 'web' });
+	it('is left to the web page unless the settings say otherwise, also when the AI client could answer', async () => {
+		const { browser, connect } = await setUp();
 		const ai = await connect(() => 'accept');
 		const answer = ai.call('nifi_create_group', { name: 'Archive' });
 		const { id } = await vi.waitFor(async () => {
 			const [change] = (await browser.get('/changes')).body as readonly ChangeRequest[];
 			if (!change) throw new Error('not there yet');
 			return change;
-		}, { interval: 10 });
+		}, { interval: 10, timeout: 30_000 });
 		await browser.post(`/changes/${id}`, { decision: 'approve' });
 		expect((await answer).text).toContain('Approved and done.');
 		expect(ai.questions).toEqual([]);
 	});
 
 	it('reaches the user also when the AI client keeps no second channel open', async () => {
-		const { app, token } = await setUp();
+		const { app, token } = await setUp({ MCP_APPROVAL: 'auto' });
 		const ai = await connectTo(resources, app.url, token, {
 			person: () => 'accept',
 			fetch: async (url, init) => init?.method === 'GET' ? new Response(null, { status: 405 }) : fetch(url, init),
