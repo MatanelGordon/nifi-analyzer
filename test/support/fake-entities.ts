@@ -14,6 +14,7 @@ const entity = (item: { readonly id: string; readonly revision: number; readonly
 
 const runStatus = (item: FakeProcessor | FakePort): string => {
 	if (item.state === 'DISABLED') return 'Disabled';
+	if (item.kind === 'PROCESSOR' && item.state === 'STOPPED' && Date.now() < item.validatingUntil) return 'Validating';
 	if (item.validationErrors.length > 0) return 'Invalid';
 	return item.state === 'RUNNING' ? 'Running' : 'Stopped';
 };

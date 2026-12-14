@@ -40,6 +40,8 @@ export interface FakeProcessor extends Base {
 	readonly bulletins: readonly string[];
 	/** Reads that still show a busy thread after a stop, as a long task does. */
 	readonly readsUntilIdle: number;
+	/** Until this time NiFi is still checking the settings, as it does after a stop. */
+	readonly validatingUntil: number;
 }
 
 export interface FakePort extends Base {
@@ -125,7 +127,7 @@ export function createFakeFlow(nextId: () => string) {
 		addProcessor: (processor: New<FakeProcessor, 'name'>): FakeProcessor =>
 			put(processors, {
 				...BASE, kind: 'PROCESSOR', id: nextId(), groupId: rootId, type: 'org.apache.nifi.processors.attributes.UpdateAttribute',
-				state: 'STOPPED', validationErrors: [], relationships: [{ name: 'success' }], config: {}, snapshot: {}, bulletins: [], readsUntilIdle: 0,
+				state: 'STOPPED', validationErrors: [], relationships: [{ name: 'success' }], config: {}, snapshot: {}, bulletins: [], readsUntilIdle: 0, validatingUntil: 0,
 				...processor,
 			}),
 		addPort: (port: New<FakePort, 'name'> & { readonly kind: PortKind }): FakePort =>
