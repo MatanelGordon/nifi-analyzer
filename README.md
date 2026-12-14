@@ -1,373 +1,161 @@
 # NiFi Analyzer
 
-<img width="2500" height="1386" alt="image" src="https://github.com/user-attachments/assets/12f5881b-cade-4e7a-8e38-a3c077a4aec4" />
+Find out why an Apache NiFi flow is slow or failing. Works with NiFi 1.x and 2.x, on one server or a cluster, and needs no internet access.
 
+![The flow on a canvas like NiFi's, with the findings of the latest analysis](docs/images/flow.png)
 
-Tired of not understanding why your Nifi sucks?
+- **See the flow** the way NiFi draws it, with live counters, and with the problems marked on the canvas.
+- **Analyze it.** One click reads the flow, its history and its provenance events, and names the problems: which processor holds up a chain of full queues, what is overloaded, what is invalid, what fails.
+- **Query it.** Every analysis is a SQLite database. Query it in the browser, or download it for DB Browser, DataGrip or Superset.
+- **Let an AI client operate it.** A built-in MCP server lets Claude and other clients read the flow in plain words and ask to change it. Nothing in NiFi changes until a person approves.
 
-**New!** A TypeScript application that extracts processor information and performance metrics from Apache NiFi process groups and stores them in a SQLite database for analysis.
+## Start
 
-## Features
-
-- 🔍 Recursively extracts processor information from all nested process groups
-- 📊 Comprehensive performance metrics collection and analysis
-- 💾 Stores data in SQLite database with structured schema
-- **LLM compatible** - `llm.md` can help Language Models create SQL queries for you.
-
-<img width="445" height="350" alt="image" src="https://github.com/user-attachments/assets/9ef43502-60d5-4dd0-bb05-739874b347ca" />
-
-
-## What Can I do with it?
-
-- 🔍 Detect bottlenecks by querying
-<img width="364" height="61" alt="image" src="https://github.com/user-attachments/assets/1bfdd3f3-6b9b-4883-8cd4-17ec4d09c55b" />
-
-- 📊 create your own visualizations (not just "View Status History") using Datagrip, Apache superset, or maybe your own UI.
-<img width="491" height="213" alt="image" src="https://github.com/user-attachments/assets/c8fb8180-c495-4359-add0-8d5a62747152" />
-
-## Database Schema
-
-The application stores information in multiple tables to enable detailed analysis:
-
-### Core Tables
-
-#### Processor Tables
-
-- `processors_info`: Basic processor configuration and settings
-- `processors_properties`: Processor-specific property configurations
-- `processors_status_history`: Historical performance metrics
-
-#### Connection Tables
-
-- `connections_info`: Information about connections between processors
-- `connections_targets`: Details about connection endpoints
-
-#### Provenance Tables
-
-- `provenance_events`: Records of FlowFile lifecycle events
-- `provenance_events_attributes`: FlowFile attributes at event time
-- `provenance_events_flowfile_relationships`: Parent-child relationships between FlowFiles
-
-#### System Tables
-
-- `nodes_info`: Information about NiFi cluster nodes
-
-For detailed schema information, see [llm.md](llm.md).
-
-## Quick Start
-
-> **Note**: If you don't have a NiFi instance running, it's recommended to start a local one first. See [Local NiFi Setup](#local-nifi-setup-optional) for instructions.
-
-### Requirements
-
-- Node.js >= 20.0.0
-- pnpm >= 8.0.0
-
-### Running the Application
-
-There are two ways to run this application:
-
-#### 1. Web UI Mode (With Express Server)
+### With Docker
 
 ```bash
-# Install dependencies
+docker compose up -d
+```
+
+Open <http://localhost:3000>, and sign in with the address, username and password you use for NiFi itself.
+
+When NiFi runs on the same computer, its address is `https://host.docker.internal:8443`, not `localhost`. Inside a container, `localhost` is the container.
+
+### On a network without internet
+
+Build the image once on a computer that is online, and carry the file over.
+
+```bash
+scripts/export-image.sh                 # for Intel and AMD servers
+scripts/export-image.sh linux/arm64     # for ARM servers
+```
+
+Then, on the other side, with the file and `docker-compose.yml` next to each other:
+
+```bash
+docker load -i nifi-analyzer-2.0.0-amd64.tar.gz
+docker compose up -d --no-build
+```
+
+Fonts, scripts and the SQLite engine are inside the image. The app talks to your NiFi and to nothing else.
+
+### With Node.js
+
+Needs Node.js 22.12 or newer, and pnpm 10.
+
+```bash
 pnpm install
-
-# Start the server
-pnpm start:server
+pnpm build
+pnpm start
 ```
 
-#### 2. Script Mode
+## Connect an AI client
 
-The script located in `src/script` directory accepts the following parameters:
+1. Open **Connect AI** in the app and create a key.
+2. Copy the settings for your client. For Claude Code it is one command:
 
-- `--nifi-url` (`-u`): URL of the NiFi instance
-- `--auth` (`-a`): Credentials in format `username:password`
-- `--pg-id`: Process group ID to analyze
-- `--provenance` (`-p`): Amount of provenance events to collect per processor (default: 100000, 0 to disable)
-
-Examples:
-
-```bash
-# Analyze root process group
-pnpm start:script --nifi-url https://localhost:8080 --auth admin:password
-
-# Analyze specific process group with custom provenance events limit
-pnpm start:script --nifi-url https://localhost:8080 --auth admin:password --pg-id abc-123-def-456 --provenance 50000
-
-# Analyze without collecting provenance events
-pnpm start:script --nifi-url https://localhost:8080 --auth admin:password -p 0
-```
-
-### Configuration via Environment Variables
-
-The application can also be configured using environment variables:
-
-| Variable | Description | Required |
-|----------|-------------|----------|
-| `NIFI_URL` | URL of the NiFi instance | Yes |
-| `NIFI_USERNAME` | NiFi username for authentication | Yes |
-| `NIFI_PASSWORD` | NiFi password for authentication | Yes |
-| `PG_ID` | Process group ID to analyze | No (defaults to root) |
-| `DB_PATH` | Custom path for the SQLite database | No (defaults to ./data/output.db) |
-
-### Local NiFi Setup (Optional)
-
-Start and stop your preferred NiFi version using the provided scripts:
-
-**For Linux/macOS:**
-```bash
-# Start NiFi v1.28.0 (default)
-./scripts/start-nifi.sh
-
-# Start NiFi v2.2.0
-./scripts/start-nifi.sh v2
-
-# Stop all NiFi instances
-./scripts/stop-nifi.sh
-
-# Stop specific version
-./scripts/stop-nifi.sh v1
-./scripts/stop-nifi.sh v2
-```
-
-**For Windows:**
-```cmd
-# Start NiFi v1.28.0 (default)
-scripts\start-nifi.bat
-
-# Start NiFi v2.2.0
-scripts\start-nifi.bat v2
-
-# Stop all NiFi instances
-scripts\stop-nifi.bat
-
-# Stop specific version
-scripts\stop-nifi.bat v1
-scripts\stop-nifi.bat v2
-```
-
-## Configuration
-
-### Environment Variables
-
-- `NIFI_URL` - NiFi instance URL (default: `https://localhost:8080`)
-- `NIFI_USERNAME` - NiFi username
-- `NIFI_PASSWORD` - NiFi password
-- `PG_ID` - Process Group ID to analyze (default: prompts for selection)
-- `DB_PATH` - SQLite database path (default: `./data/output.db`)
-
-### Process Group Selection
-
-If `PG_ID` is not provided, the application will:
-
-1. Fetch all root-level process groups
-2. Present an interactive menu for selection
-3. Allow choosing "Root" to analyze all process groups
-
-## Architecture
-
-```mermaid
-graph LR
-    A[Apache NiFi] --> B[TypeScript Analyzer]
-    B --> C[SQLite Database]
-    C --> D[Analysis Tools]
-```
-
-## Analysis Examples
-
-### Quick Start: Find the Slowest Processor
-
-**LLM Prompt Example:**
-```
-"Find the slowest processors in my NiFi flow. Show me the top 10 processors with the longest execution times, including their names and types."
-```
-
-**Generated SQL Query:**
-```sql
-SELECT 
-    pi.name AS processor_name,
-    pi.type AS processor_type,
-    MAX(psh.task_millis) / 1000 AS max_duration_seconds
-FROM processors_status_history psh
-JOIN processors_info pi ON psh.processor_id = pi.id
-WHERE psh.task_millis > 0
-GROUP BY psh.processor_id
-ORDER BY max_duration_seconds DESC
-LIMIT 10;
-```
-
-This query will show you the top 10 processors with the longest execution times, helping you quickly identify performance bottlenecks.
-
-**More LLM Prompt Examples:**
-- `"Show me processors that are taking longer than 5 seconds to execute"`
-- `"Find processors with high average lineage duration"`
-- `"Which processor types are most common in my flow?"`
-- `"Show me all InvokeHTTP processors and their performance metrics"`
-
-### Performance Analysis
-
-Find processors with longest execution times:
-
-```sql
-SELECT MAX(psh.task_millis) / 1000 AS duration, 
-       pi.name AS name, 
-       pi.type AS type
-FROM processors_status_history psh
-JOIN processors_info pi ON psh.processor_id = pi.id
-WHERE psh.task_millis > 0
-GROUP BY psh.processor_id
-ORDER BY MAX(psh.task_millis) DESC;
-```
-
-Identify potential bottlenecks by lineage duration:
-
-```sql
-SELECT psh.processor_id,
-       MAX(psh.average_lineage_duration) as average_lineage,
-       pi.type,
-       pi.name
-FROM processors_status_history psh
-JOIN processors_info pi ON psh.processor_id = pi.id
-WHERE psh.average_lineage_duration > 0
-GROUP BY processor_id
-ORDER BY average_lineage;
-```
-
-Find load-balanced connections:
-
-```sql
-SELECT 
-    c.name AS connection_name,
-    src.name AS source_name,
-    dst.name AS destination_name,
-    c.load_balance_strategy,
-    c.load_balance_partition_attribute
-FROM connections_info c
-JOIN connections_targets src ON c.source_id = src.id
-JOIN connections_targets dst ON c.destination_id = dst.id
-WHERE c.is_load_balanced = TRUE;
-```
-
-### Configuration Analysis
-
-Get processors with high run duration:
-
-```sql
-SELECT name, type, run_duration, concurrent_tasks
-FROM processors_info
-WHERE run_duration >= 1000
-ORDER BY run_duration DESC;
-```
-
-Get processor type distribution:
-
-```sql
-SELECT type, COUNT(*) as count 
-FROM processors_info 
-GROUP BY type 
-ORDER BY count DESC;
-```
-
-## Security Considerations
-
-⚠️ **Important Security Notes:**
-
-- Default credentials are used for development only
-- Change default passwords in production environments
-- Ensure NiFi instance is properly secured
-- Use environment variables for sensitive configuration
-- The analyzer uses `NODE_TLS_REJECT_UNAUTHORIZED=0` to bypass certificate validation
-
-## Troubleshooting
-
-### Common Issues
-
-**NiFi Connection Issues:**
-
-- Verify NiFi is running and accessible
-- Check credentials
-- Wait for NiFi to fully start (2-3 minutes)
-- Self-signed certificate warnings are bypassed automatically
-
-**SQLite Errors:**
-
-- Ensure write permissions to data directory
-- Verify sufficient disk space
-- Check that native SQLite libraries are available
-
-### Development
-
-**Prerequisites:**
-
-- Node.js 18+
-- pnpm
-- TypeScript
-- SQLite
-
-**Scripts:**
-
-- `pnpm start` - Run the analyzer
-- `pnpm build` - Compile TypeScript
-
-### Security Notes
-
-⚠️ **Important:**
-
-- Default credentials are for development only
-- Change default passwords in production
-- Ensure NiFi instance is properly secured
-- Use environment variables for sensitive configuration
-- Certificate validation is bypassed for development
-
-### License
-
-ISC License
-
-
-### Development Workflow
-
-The analyzer uses a multi-stage Dockerfile with volume mounting:
-
-1. **Dependencies are pre-installed** in the builder stage
-2. **Edit TypeScript files** in your local `src/` directory
-3. **Changes are immediately available** in the container
-4. **Restart the analyzer** to pick up changes:
    ```bash
-   docker compose restart nifi-analyzer
+   claude mcp add --transport http nifi http://localhost:3000/mcp --header "Authorization: Bearer YOUR_KEY"
    ```
 
-### Logs
+3. Ask something: “Why is my flow slow?”
 
-The application provides detailed logging:
-- ✅ Success operations
-- ⚠️ Warnings and fallbacks
-- ❌ Errors and failures
-- 📊 Progress indicators
+For a client that can only start programs, use `docker exec -i -e NIFI_MCP_TOKEN=YOUR_KEY nifi-analyzer nifi-mcp`.
+
+| It can do this on its own | It has to ask first |
+|---|---|
+| Find components by name, read their settings, state and errors | Start, stop, enable and disable processors, ports, process groups and controller services |
+| Read queues, throughput, history and messages | Create process groups and ports |
+| Follow a FlowFile through the flow | Import a flow from a NiFi Registry bucket |
+| Run an analysis and query it | Draw connections between processors, ports, funnels and process groups |
+| List buckets, flows and versions | Several of these as one plan, approved once |
+
+**How approval works.** The client shows you the change and asks, if it supports that (MCP elicitation). Otherwise the request waits on the **Changes** page of the app, for 15 minutes. If something changed in NiFi in the meantime, the step fails instead of overwriting it. Set `MCP_APPROVAL=web` to always approve in the app, or `MCP_READ_ONLY=true` to switch changes off.
+
+It cannot delete components, empty queues or edit properties. Every key acts as the NiFi user who created it, so NiFi's own permissions apply. Every request and decision is written to the server's log.
+
+## Settings
+
+All are environment variables, and all are optional.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT`, `HOST` | `3000`, `0.0.0.0` | Where the app listens |
+| `NIFI_URL` | | Filled in on the sign-in page |
+| `NIFI_VERIFY_TLS` | `false` | Check NiFi's certificate |
+| `NIFI_CA_FILE` | | Certificate file of your own authority. Switches the check on |
+| `DATA_DIR` | `./data`, in Docker `/data` | Where analyses are kept |
+| `ANALYSIS_TTL_HOURS` | `24` | Analyses are deleted this long after they finish |
+| `MAX_PARALLEL_ANALYSES` | `2` | More wait their turn |
+| `MCP_APPROVAL` | `auto` | `web` approves changes only in the app |
+| `MCP_READ_ONLY` | `false` | AI clients cannot ask for changes |
+| `MCP_TOKEN` | | A fixed key, at least 16 characters, that survives restarts. It acts as `NIFI_USERNAME` with `NIFI_PASSWORD` at `NIFI_URL`. To approve its changes in the app, sign in as that same user |
+| `PASSWORD` | | Allows replacing `llm.md` with `POST /update-llm?password=…`. Off without it |
+
+The app itself speaks plain HTTP. If others reach it over a network, put it behind a proxy with HTTPS, because people type their NiFi password into it.
+
+Passwords and keys are only kept in memory. After a restart, people sign in again and create a new key.
+
+## From the command line
+
+```bash
+NIFI_USERNAME=admin NIFI_PASSWORD=secret pnpm analyze --nifi-url https://localhost:8443
+```
+
+This writes `data/output.db` and prints the findings. `pnpm analyze --help` lists the options: `--pg-id`, `--provenance`, `--hours` and `--out`.
+
+## The database
+
+[llm.md](llm.md) describes every table and column, and has queries to start from. Paste it into any AI chat, and ask your question in plain words. The **Query** page has a button that copies it.
+
+Tables from version 1 keep their names and columns. One thing is different: `provenance_events.id` used to be NiFi's own event number, which is not unique in a cluster. It is now a number of its own, and NiFi's is in `nifi_event_id`.
+
+## When something does not work
+
+| You see | Reason |
+|---|---|
+| “refused the connection” | Wrong port, or `localhost` from inside Docker. See [Start](#start) |
+| “refuses requests addressed to” | NiFi only answers to names it knows. Use the name you use in the browser, or add this one to `nifi.web.proxy.host` in `nifi.properties` |
+| “did not accept this username and password” | Use the login of NiFi's own sign-in page. Certificates and single sign-on are not supported |
+| “may not read provenance” | Your NiFi user needs the policies *query provenance* and *view provenance*. The rest of the analysis still completes |
+| Parts under “Could not be read” | NiFi refused or failed on those components. Everything else is complete |
 
 ## Development
 
-### Prerequisites
+```bash
+pnpm dev             # server on 3000, web page with live reload on 5173
+pnpm test            # unit and integration tests, with a simulated NiFi
+pnpm test:coverage
+pnpm typecheck
+```
 
-- Node.js 20+
-- pnpm
-- TypeScript
-- Docker & Docker Compose
+To try things against a real NiFi on your computer (Docker, about 2 GB of memory):
 
-### Scripts
+```bash
+nifi/scripts/start-nifi.sh v1     # NiFi 1.28 on https://localhost:8080, or v2 for NiFi 2.2
+nifi/scripts/stop-nifi.sh v1
+```
 
-- `pnpm start` - Run the analyzer
-- `pnpm build` - Compile TypeScript
-- `pnpm test` - Run tests (when implemented)
+On Windows, use the `.bat` files next to them. NiFi needs a minute or two before it answers.
 
-### Contributing
+The end-to-end tests use their own containers: NiFi 1.28, NiFi 2.2, a two-node cluster and a registry.
 
-1. Follow TypeScript best practices
-2. Use functional programming patterns where possible
-3. Maintain comprehensive error handling
-4. Add appropriate logging
-5. Follow DRY and KISS principles
+```bash
+docker compose -f test/e2e/docker-compose.yml --profile '*' up -d
+pnpm test:e2e
+docker compose -f test/e2e/docker-compose.yml --profile '*' down -v
+```
+
+| Folder | What is in it |
+|---|---|
+| `src/nifi` | Everything that talks to NiFi. `mutations.ts` is the only file that can change it |
+| `src/analysis` | Reads a flow into SQLite, looks for problems, runs queries |
+| `src/changes` | Plans changes, waits for approval, carries them out |
+| `src/mcp` | Tools for AI clients |
+| `src/server` | Web server, sign-in and JSON API |
+| `web` | The web page (React) |
+| `.adr` | Decisions, and why they were made |
 
 ## License
 
-ISC License
+ISC
