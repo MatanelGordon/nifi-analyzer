@@ -16,6 +16,7 @@ SELECT datetime(MAX(timestamp) / 1000, 'unixepoch') AS newest_sample_utc FROM pr
 - **Run duration** lets one task handle many FlowFiles. Higher values give more throughput and more delay.
 - A failed FlowFile can be **penalized**: it waits in the queue for the penalty duration. A processor that has trouble itself **yields**: it pauses for the yield duration.
 - **Lineage duration** is the age of a FlowFile since it entered the flow.
+- **Provenance** is the history of each FlowFile. New data starts with `CREATE`, `RECEIVE` or `FETCH`, depending on the processor. `FORK` means that new FlowFiles were made from one. `DROP` is the end of a FlowFile, and usually the normal one: `details` says why. So as many `DROP` as `FORK` events on one processor is no sign of trouble. A FlowFile without `DROP` or `EXPIRE` is most likely still waiting in a queue.
 - **Process groups** contain processors, connections and other groups. Connections cross their border through input and output **ports**.
 
 ## Rules for correct queries
