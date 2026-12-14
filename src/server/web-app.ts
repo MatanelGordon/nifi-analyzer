@@ -48,7 +48,8 @@ export function createWebApp({ webRoot, trustProxy, quietPaths, addRoutes }: Web
 	if (existsSync(webRoot)) {
 		app.use(express.static(webRoot, { index: 'index.html', setHeaders: cacheHeaders }));
 		// The page handles its own addresses, so reloading one of them must return the page.
-		app.get(/^\/(?!api\/)[^.]*$/, (_req, res) => void res.sendFile(path.join(webRoot, 'index.html'), { headers: { 'Cache-Control': 'no-cache' } }));
+		// With `root`, because Express would refuse a path that has a folder such as .local in it.
+		app.get(/^\/(?!api\/)[^.]*$/, (_req, res) => void res.sendFile('index.html', { root: webRoot, headers: { 'Cache-Control': 'no-cache' } }));
 	} else {
 		app.get('/', (_req, res) => void res.status(503).type('text').send('The web page is not built. Run "pnpm build", or use "pnpm dev".'));
 	}

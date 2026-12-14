@@ -15,8 +15,7 @@ async function installedIn(root: string) {
 	return (await startApp(resources)).browser();
 }
 
-function withPage(): string {
-	const root = resources.tempDir();
+function withPage(root = resources.tempDir()): string {
 	mkdirSync(path.join(root, 'dist', 'web', 'assets'), { recursive: true });
 	writeFileSync(path.join(root, 'dist', 'web', 'index.html'), '<title>NiFi Analyzer</title>');
 	writeFileSync(path.join(root, 'dist', 'web', 'assets', 'index-a1b2c3.js'), 'export {};');
@@ -36,6 +35,12 @@ describe('the web page', () => {
 			const { status, headers, body } = await browser.fetch(address);
 			expect([status, headers.get('cache-control'), body]).toEqual([200, 'no-cache', '<title>NiFi Analyzer</title>']);
 		}
+	});
+
+	it('comes from a folder whose path has a hidden one in it, too', async () => {
+		const browser = await installedIn(withPage(path.join(resources.tempDir(), '.local', 'app')));
+		expect((await browser.fetch('/analyses')).status).toBe(200);
+		expect((await browser.fetch('/assets/index-a1b2c3.js')).status).toBe(200);
 	});
 
 	it('is cached only in the parts that never change', async () => {
