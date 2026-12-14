@@ -7,6 +7,8 @@ export default defineConfig({
 		exclude: [...configDefaults.exclude, 'test/e2e/**', 'test/browser/**'],
 		// The request log and the messages of expected failures only matter when a test breaks.
 		silent: 'passed-only',
+		// An analysis runs in a thread of its own, which takes a while to start on a busy machine.
+		expect: { poll: { timeout: 10_000 } },
 		coverage: {
 			provider: 'v8',
 			include: ['src/**/*.{ts,mjs}'],
