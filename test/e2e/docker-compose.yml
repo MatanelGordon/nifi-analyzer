@@ -1,0 +1,84 @@
+# Throwaway NiFi instances for the e2e suite. Nothing is mounted from the host, so
+# `docker compose down -v` leaves no trace and nifi/.data is never touched.
+name: nifi-workbench-e2e
+
+# NiFi stops writing content once the disk is half full, to make room for its archive.
+# On a laptop that stalls the test flow for no visible reason, so the archive is off.
+x-without-archive: &without-archive
+  entrypoint:
+    - bash
+    - -c
+    - >-
+      sed -i 's/^nifi.content.repository.archive.enabled=.*/nifi.content.repository.archive.enabled=false/' conf/nifi.properties
+      && exec ../scripts/start.sh
+
+x-single-user: &single-user
+  SINGLE_USER_CREDENTIALS_USERNAME: admin
+  SINGLE_USER_CREDENTIALS_PASSWORD: e2e-only-password
+  NIFI_JVM_HEAP_INIT: 512m
+  NIFI_JVM_HEAP_MAX: 1g
+
+x-cluster-node: &cluster-node
+  <<: *without-archive
+  image: apache/nifi:1.28.0
+  profiles: [cluster]
+  depends_on: [zookeeper]
+
+x-cluster-env: &cluster-env
+  NIFI_WEB_HTTP_PORT: '8080'
+  NIFI_CLUSTER_IS_NODE: 'true'
+  NIFI_CLUSTER_NODE_PROTOCOL_PORT: '8082'
+  NIFI_ZK_CONNECT_STRING: zookeeper:2181
+  NIFI_ELECTION_MAX_WAIT: 20 sec
+  NIFI_SENSITIVE_PROPS_KEY: e2e-sensitive-props-key
+  NIFI_JVM_HEAP_INIT: 512m
+  NIFI_JVM_HEAP_MAX: 768m
+
+services:
+  nifi1:
+    <<: *without-archive
+    image: apache/nifi:1.28.0
+    profiles: [v1]
+    environment:
+      <<: *single-user
+      NIFI_WEB_PROXY_HOST: localhost:18443,nifi1:8443
+      # A zone whose abbreviation (IST) JavaScript cannot parse.
+      TZ: Asia/Jerusalem
+    ports: ['127.0.0.1:18443:8443']
+
+  nifi2:
+    <<: *without-archive
+    image: apache/nifi:2.2.0
+    profiles: [v2]
+    environment:
+      <<: *single-user
+      NIFI_WEB_PROXY_HOST: localhost:28443,nifi2:8443
+    ports: ['127.0.0.1:28443:8443']
+
+  registry:
+    image: apache/nifi-registry:1.28.0
+    profiles: [v1, v2, cluster]
+    ports: ['127.0.0.1:18081:18080']
+
+  zookeeper:
+    image: zookeeper:3.9
+    profiles: [cluster]
+
+  node1:
+    <<: *cluster-node
+    hostname: node1
+    environment:
+      <<: *cluster-env
+      NIFI_WEB_HTTP_HOST: node1
+      NIFI_CLUSTER_ADDRESS: node1
+      NIFI_WEB_PROXY_HOST: localhost:38080
+    ports: ['127.0.0.1:38080:8080']
+
+  node2:
+    <<: *cluster-node
+    hostname: node2
+    environment:
+      <<: *cluster-env
+      NIFI_WEB_HTTP_HOST: node2
+      NIFI_CLUSTER_ADDRESS: node2
+    ports: ['127.0.0.1:38081:8080']

@@ -1,0 +1,117 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { AppConfig } from '../config.js';
+import { createNiFiClient, type NiFiClient } from '../nifi/client.js';
+import type { NiFiInfo } from '../nifi/model.js';
+import { getInfo } from '../nifi/reads.js';
+import type { McpTokenInfo, SignInRequest } from '../shared/api.js';
+
+/** One signed-in NiFi user. The password lives only inside the client, in memory. */
+export interface Connection {
+	/** Same NiFi and same user. Analyses and approvals belong to this, not to one browser. */
+	readonly owner: string;
+	readonly client: NiFiClient;
+	readonly nifi: NiFiInfo;
+}
+
+export interface ConnectionRegistry {
+	signIn(request: SignInRequest): Promise<{ readonly sessionId: string; readonly connection: Connection }>;
+	session(sessionId: string | undefined): Connection | null;
+	signOut(sessionId: string | undefined): void;
+	/** Replaces the token this user had before. */
+	createMcpToken(connection: Connection): string;
+	revokeMcpToken(owner: string): void;
+	mcpTokenInfo(owner: string): McpTokenInfo;
+	mcpConnection(token: string | undefined): Promise<Connection | null>;
+}
+
+interface Session { readonly connection: Connection; readonly lastUsedAt: number }
+interface McpAccess { readonly connection: Connection; readonly createdAt: number; readonly lastUsedAt: number | null }
+
+const SESSION_IDLE_MS = 12 * 3_600_000;
+const MCP_TOKEN_IDLE_MS = 7 * 24 * 3_600_000;
+export const MCP_TOKEN_PREFIX = 'nifi_';
+
+export function createConnectionRegistry(config: AppConfig): ConnectionRegistry {
+	const sessions = new Map<string, Session>();
+	/** Keyed by a hash, so the tokens themselves are not kept. */
+	const mcpAccess = new Map<string, McpAccess>();
+	let configured: Promise<Connection> | null = null;
+
+	async function connect(request: SignInRequest): Promise<Connection> {
+		const client = createNiFiClient({
+			url: request.url, username: request.username, password: request.password,
+			verifyTls: request.verifyTls, caFile: config.nifi.caFile,
+		});
+		await client.login();
+		return { owner: JSON.stringify([client.url, client.username]), client, nifi: await getInfo(client) };
+	}
+
+	/** The connection for MCP_TOKEN, opened on first use and retried after a failure. */
+	function configuredConnection(): Promise<Connection> {
+		const attempt = configured ?? connect({
+			url: config.nifi.url ?? '', username: config.nifi.username ?? '', password: config.nifi.password ?? '',
+			verifyTls: config.nifi.verifyTls,
+		});
+		configured = attempt;
+		attempt.catch(() => { if (configured === attempt) configured = null; });
+		return attempt;
+	}
+
+	const revoke = (owner: string): void => {
+		for (const [key, access] of mcpAccess) if (access.connection.owner === owner) mcpAccess.delete(key);
+	};
+
+	return {
+		async signIn(request) {
+			const connection = await connect(request);
+			const sessionId = randomBytes(32).toString('base64url');
+			sessions.set(sessionId, { connection, lastUsedAt: Date.now() });
+			return { sessionId, connection };
+		},
+		session(sessionId) {
+			const session = sessionId ? sessions.get(sessionId) : undefined;
+			if (!sessionId || !session) return null;
+			if (Date.now() - session.lastUsedAt > SESSION_IDLE_MS) {
+				sessions.delete(sessionId);
+				return null;
+			}
+			sessions.set(sessionId, { ...session, lastUsedAt: Date.now() });
+			return session.connection;
+		},
+		signOut(sessionId) {
+			if (sessionId) sessions.delete(sessionId);
+		},
+		createMcpToken(connection) {
+			revoke(connection.owner);
+			const token = `${MCP_TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`;
+			mcpAccess.set(hash(token), { connection, createdAt: Date.now(), lastUsedAt: null });
+			return token;
+		},
+		revokeMcpToken: revoke,
+		mcpTokenInfo(owner) {
+			const access = [...mcpAccess.values()].find(entry => entry.connection.owner === owner);
+			return { active: access !== undefined, createdAt: access?.createdAt ?? null, lastUsedAt: access?.lastUsedAt ?? null, readOnly: config.mcp.readOnly };
+		},
+		async mcpConnection(token) {
+			if (!token) return null;
+			if (config.mcp.token && safeEqual(token, config.mcp.token)) return configuredConnection();
+			const key = hash(token);
+			const access = mcpAccess.get(key);
+			if (!access) return null;
+			if (Date.now() - (access.lastUsedAt ?? access.createdAt) > MCP_TOKEN_IDLE_MS) {
+				mcpAccess.delete(key);
+				return null;
+			}
+			mcpAccess.set(key, { ...access, lastUsedAt: Date.now() });
+			return access.connection;
+		},
+	};
+}
+
+function hash(value: string): string {
+	return createHash('sha256').update(value).digest('hex');
+}
+
+function safeEqual(a: string, b: string): boolean {
+	return timingSafeEqual(Buffer.from(hash(a)), Buffer.from(hash(b)));
+}

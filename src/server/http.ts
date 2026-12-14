@@ -1,0 +1,101 @@
+import type { ErrorRequestHandler, Request, RequestHandler, Response } from 'express';
+import { z } from 'zod';
+import { SqlError } from '../analysis/sql.js';
+import { describeError, NiFiError, type NiFiErrorKind } from '../nifi/errors.js';
+import type { ApiError } from '../shared/api.js';
+import type { Connection, ConnectionRegistry } from './connections.js';
+
+const SESSION_COOKIE = 'nifi_analyzer_session';
+/** Other sites cannot add this header, so together with the cookie rules it stops forged requests. */
+export const REQUEST_HEADER = 'x-nifi-analyzer';
+
+export class HttpError extends Error {
+	constructor(readonly status: number, message: string, readonly kind?: ApiError['kind']) {
+		super(message);
+	}
+}
+
+const STATUS_BY_KIND: Readonly<Record<NiFiErrorKind, number>> = {
+	credentials: 401,
+	forbidden: 403,
+	'not-found': 404,
+	conflict: 409,
+	'bad-request': 400,
+	'rejected-host': 502,
+	certificate: 502,
+	unreachable: 502,
+	'not-nifi': 502,
+	server: 502,
+	timeout: 504,
+	cancelled: 499,
+};
+
+export function sessionCookie(req: Request): string | undefined {
+	const pairs = (req.headers.cookie ?? '').split(';').map(pair => pair.trim().split('='));
+	return pairs.find(([name]) => name === SESSION_COOKIE)?.[1];
+}
+
+export function setSessionCookie(req: Request, res: Response, sessionId: string): void {
+	res.cookie(SESSION_COOKIE, sessionId, { httpOnly: true, sameSite: 'strict', secure: req.secure, path: '/' });
+}
+
+export function clearSessionCookie(res: Response): void {
+	res.clearCookie(SESSION_COOKIE, { path: '/' });
+}
+
+export type Signed = (req: Request) => Connection;
+
+export function createSessionLookup(connections: ConnectionRegistry): Signed {
+	return req => {
+		const connection = connections.session(sessionCookie(req));
+		if (!connection) throw new HttpError(401, 'Please sign in again.', 'signed-out');
+		return connection;
+	};
+}
+
+export const requireOwnHeader: RequestHandler = (req, _res, next) => {
+	if (req.method !== 'GET' && req.method !== 'HEAD' && !req.header(REQUEST_HEADER)) {
+		throw new HttpError(403, `The header ${REQUEST_HEADER} is missing.`, 'invalid');
+	}
+	next();
+};
+
+export function parse<T>(schema: z.ZodType<T>, value: unknown): T {
+	const result = schema.safeParse(value);
+	if (result.success) return result.data;
+	const [issue] = result.error.issues;
+	throw new HttpError(400, issue ? `${issue.path.join('.') || 'Request'}: ${issue.message}` : 'Invalid request.', 'invalid');
+}
+
+export function param(req: Request, name: string): string {
+	const value = req.params[name];
+	if (typeof value !== 'string') throw new HttpError(400, `${name} is missing.`, 'invalid');
+	return value;
+}
+
+/** Aborts work for a request whose browser has gone away. */
+export function abortWithClient(res: Response): AbortSignal {
+	const controller = new AbortController();
+	res.on('close', () => {
+		if (!res.writableFinished) controller.abort();
+	});
+	return controller.signal;
+}
+
+// Express recognises an error handler by its four parameters.
+export const handleError: ErrorRequestHandler = (error: unknown, req, res, next) => {
+	if (res.headersSent) return next(error);
+	const { status, body } = toApiError(error);
+	if (status >= 500 && !(error instanceof NiFiError)) console.error(`${req.method} ${req.path} failed:`, error);
+	res.status(status).json(body);
+};
+
+function toApiError(error: unknown): { readonly status: number; readonly body: ApiError } {
+	if (error instanceof HttpError) return { status: error.status, body: { error: error.message, ...(error.kind && { kind: error.kind }) } };
+	if (error instanceof NiFiError) return { status: STATUS_BY_KIND[error.kind], body: { error: error.message, kind: error.kind } };
+	if (error instanceof SqlError) return { status: 400, body: { error: error.message, kind: 'invalid' } };
+	// Errors of Express itself, such as malformed JSON, carry a status and a safe message.
+	const status = (error as { status?: unknown } | null)?.status;
+	if (typeof status === 'number' && status >= 400 && status < 500) return { status, body: { error: describeError(error), kind: 'invalid' } };
+	return { status: 500, body: { error: 'Something went wrong. The server log has the details.' } };
+}
