@@ -113,8 +113,19 @@ function changeRoutes({ flow, registry }: RouteContext, { get, post, put, group 
 			return json(groupEntity(flow, flow.renameGroup(group(id).id, textAt(request.body, 'component', 'name') ?? '')));
 		}),
 		put(/^\/flow\/process-groups\/([^/]+)$/, (request, id = '') => {
+			// Without names NiFi acts on everything, and what exactly that is differs between versions. So nobody should do that.
+			const named = at(request.body, 'components') as Readonly<Record<string, object>> | undefined;
+			if (!named) throw new HttpReply(400, 'The components have to be named.');
+			const inside = new Set(flow.subtree(group(id).id));
 			const state = textAt(request.body, 'state') as RunState | 'ENABLED';
-			flow.setGroupState(group(id).id, state);
+			const items = Object.entries(named).map(([itemId, revision]) => {
+				const item = flow.processors.get(itemId) ?? port(itemId);
+				if (!inside.has(item.groupId)) throw new HttpReply(400, `${itemId} is not in this process group.`);
+				if (!item.readable) throw new HttpReply(403, `Unable to operate ${itemId}.`);
+				checkRevision({ ...request, body: { revision } }, item);
+				return item;
+			});
+			for (const item of items) flow.setRunState(item, state === 'ENABLED' ? 'STOPPED' : state);
 			return json({ id, state });
 		}),
 		post(/^\/process-groups\/([^/]+)\/process-groups$/, (request, parentId = '') => {

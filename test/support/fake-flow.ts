@@ -157,20 +157,5 @@ export function createFakeFlow(nextId: () => string) {
 			const current = find(groups, id, 'process group');
 			return put(groups, { ...current, name, revision: current.revision + 1 });
 		},
-
-		/** Like NiFi, skips whatever cannot take the new state instead of failing. */
-		setGroupState(id: string, state: RunState | 'ENABLED'): void {
-			const inside = new Set(subtree(id));
-			const runnables = [...processors.values(), ...ports.values()].filter(item => inside.has(item.groupId));
-			for (const item of runnables) {
-				const allowed = {
-					RUNNING: item.state === 'STOPPED' && item.validationErrors.length === 0,
-					STOPPED: item.state === 'RUNNING',
-					ENABLED: item.state === 'DISABLED',
-					DISABLED: item.state === 'STOPPED',
-				}[state];
-				if (allowed) setRunState(item, state === 'ENABLED' ? 'STOPPED' : state);
-			}
-		},
 	};
 }
