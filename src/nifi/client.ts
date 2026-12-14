@@ -55,6 +55,16 @@ const MAX_RETRY_AFTER_MS = 30_000;
 /** Many logins with a password that stopped working would lock the account in the company directory. */
 export const REFUSED_LOGIN_PAUSE_MS = 10 * 60_000;
 
+/** Kept outside the client, so that the password can never end up in an answer or a log by accident. */
+const optionsByClient = new WeakMap<NiFiClient, NiFiClientOptions>();
+
+/** What it takes to open the same connection in another thread. Contains the password. */
+export function connectionOptions(client: NiFiClient): NiFiClientOptions {
+	const options = optionsByClient.get(client);
+	if (!options) throw new Error('This client was not made by createNiFiClient.');
+	return options;
+}
+
 export function createNiFiClient(options: NiFiClientOptions): NiFiClient {
 	const url = normalizeNiFiUrl(options.url);
 	const host = new URL(url).host;
@@ -151,7 +161,7 @@ export function createNiFiClient(options: NiFiClientOptions): NiFiClient {
 		}
 	}
 
-	return {
+	const client: NiFiClient = {
 		url,
 		username,
 		login: async () => void (await currentAuth()),
@@ -160,6 +170,8 @@ export function createNiFiClient(options: NiFiClientOptions): NiFiClient {
 		put: (path, body, options) => request('PUT', path, body, options),
 		delete: (path, options) => request('DELETE', path, undefined, options),
 	};
+	optionsByClient.set(client, options);
+	return client;
 }
 
 function createTransport(url: string, options: NiFiClientOptions): AxiosInstance {

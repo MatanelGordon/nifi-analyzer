@@ -90,10 +90,41 @@ describe('provenance that cannot be read', () => {
 		const nifi = await resources.nifi();
 		const [first = '', second = ''] = addProcessors(nifi, 2);
 		nifi.provenance.add({ eventId: 1, time: SAMPLE_NOW, componentId: first }, { eventId: 2, time: SAMPLE_NOW, componentId: second });
-		nifi.fail({ method: 'POST', path: /provenance/, times: 1, status: 500, body: 'Index is being rebuilt' });
+		nifi.fail({ method: 'POST', path: /provenance/, times: 1, status: 409, body: 'Index is being rebuilt' });
 		const { filePath, summary } = await collectInto(resources.tempDir(), clientFor(nifi));
 		expect(summary).toMatchObject({ events: 1, issues: 1 });
 		expect(issuesOf(filePath)).toMatchObject([{ step: 'provenance', message: 'Index is being rebuilt' }]);
+	});
+
+	it('during a short outage is simply asked for again', async () => {
+		const nifi = await resources.nifi();
+		const [id = ''] = addProcessors(nifi, 1);
+		nifi.provenance.add({ eventId: 1, time: SAMPLE_NOW, componentId: id });
+		nifi.fail({ method: 'POST', path: /provenance/, times: 2, status: 503, body: 'Cluster is still voting' });
+		expect((await collectInto(resources.tempDir(), clientFor(nifi))).summary).toMatchObject({ events: 1, issues: 0 });
+	});
+
+	it.each([
+		['NiFi going away', { reset: true }, 'NiFi stopped answering'],
+		['a login that stops working', { status: 401, body: 'Unauthorized' }, 'could not be read'],
+	])('because of %s does not cost everything that was read before', async (_, failure, reason) => {
+		const nifi = await resources.nifi({ login: LOGIN });
+		addProcessors(nifi, 30);
+		nifi.fail({ path: /provenance/, ...failure });
+		const { filePath, summary } = await collectInto(resources.tempDir(), clientFor(nifi, { ...LOGIN, retryDelaysMs: [] }));
+		expect(summary).toMatchObject({ processors: 30, events: 0 });
+		expect(issuesOf(filePath).at(-1)).toMatchObject({ component: 'Provenance', message: expect.stringContaining(reason) });
+		expect(rows(filePath, 'SELECT COUNT(*) AS processors FROM processors_info')).toEqual([{ processors: 30 }]);
+	});
+
+	it('for lack of room on the disk ends with what fits, and says so', async () => {
+		const nifi = await resources.nifi();
+		const ids = addProcessors(nifi, 5);
+		nifi.provenance.add(...ids.map((componentId, i) => ({ eventId: i + 1, time: SAMPLE_NOW, componentId })));
+		let pages = 0;
+		const { filePath, summary } = await collectInto(resources.tempDir(), clientFor(nifi), { hasRoom: () => ++pages <= 2 });
+		expect(summary).toMatchObject({ events: 2, issues: 1 });
+		expect(issuesOf(filePath)).toMatchObject([{ component: 'Provenance', message: 'Stopped after 2 events because the disk is nearly full.' }]);
 	});
 
 	it('on one node of a cluster is an issue next to the events of the others', async () => {

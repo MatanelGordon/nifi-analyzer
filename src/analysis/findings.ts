@@ -261,7 +261,9 @@ function longWaits(db: Database.Database): LocalFinding[] {
 		JOIN processors_info p ON p.id = hops.id
 		JOIN processors_info s ON s.id = hops.source_id ${COMPONENT_JOIN}
 		JOIN processors_status_history sh ON sh.processor_id = s.id AND sh.node_id = '${TOTAL_NODE_ID}'
-		JOIN processors_status_history dh ON dh.processor_id = p.id AND dh.node_id = '${TOTAL_NODE_ID}' AND dh.timestamp / 60000 = sh.timestamp / 60000
+		JOIN processors_status_history dh ON dh.processor_id = p.id AND dh.node_id = '${TOTAL_NODE_ID}'
+			-- The same minute, written so that the index can be used.
+			AND dh.timestamp BETWEEN sh.timestamp / 60000 * 60000 AND sh.timestamp / 60000 * 60000 + 59999
 		WHERE sh.average_lineage_duration > 0 AND dh.average_lineage_duration > 0
 		GROUP BY s.id, p.id HAVING wait >= ? ORDER BY wait DESC LIMIT ?`).all(QUEUE_WAIT_WARNING_MS, MAX_FINDINGS_PER_KIND);
 	return rows.map(row => ({

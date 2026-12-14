@@ -15,12 +15,12 @@ type Options = Partial<Omit<CollectOptions, 'provenance'>> & { readonly events?:
 /** Runs the collector as an analysis does, into a database in `directory`. */
 export async function collectInto(directory: string, client: NiFiClient, options: Options = {}): Promise<Collected> {
 	const filePath = path.join(directory, 'analysis.db');
-	const { events = 100, sinceHours, maxEventsTotal, groupId = 'root', signal } = options;
+	const { events = 100, sinceHours, maxEventsTotal, groupId = 'root', hasRoom, signal } = options;
 	const store = createStore(filePath);
 	const { steps, messages, progress } = recordProgress();
 	try {
 		const summary = await collect(client, store, {
-			groupId, signal, provenance: { maxEventsPerProcessor: events, sinceHours, ...(maxEventsTotal !== undefined && { maxEventsTotal }) },
+			groupId, signal, hasRoom, provenance: { maxEventsPerProcessor: events, sinceHours, ...(maxEventsTotal !== undefined && { maxEventsTotal }) },
 		}, progress);
 		store.finish();
 		return { filePath, summary, steps, messages };

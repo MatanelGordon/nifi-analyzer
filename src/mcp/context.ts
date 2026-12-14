@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import type { JobManager } from '../analysis/jobs.js';
+import { TooManyAnalyses, type JobManager } from '../analysis/jobs.js';
 import type { ApprovalStore } from '../changes/approvals.js';
 import { ChangeError } from '../changes/resolve.js';
 import { SqlError } from '../analysis/sql.js';
@@ -31,7 +31,7 @@ export async function answer(work: () => Promise<string>): Promise<CallToolResul
 	try {
 		return text(await work());
 	} catch (error) {
-		const expected = error instanceof ChangeError || error instanceof NiFiError || error instanceof SqlError;
+		const expected = error instanceof ChangeError || error instanceof NiFiError || error instanceof SqlError || error instanceof TooManyAnalyses;
 		if (!expected) console.error('MCP tool failed:', error);
 		return { ...text(error instanceof Error ? error.message : 'Something went wrong.'), isError: true };
 	}

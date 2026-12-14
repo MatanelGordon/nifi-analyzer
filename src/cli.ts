@@ -3,11 +3,9 @@ import path from 'node:path';
 import prompts from 'prompts';
 import yargs from 'yargs';
 import { hideBin } from 'yargs/helpers';
-import { collect } from './analysis/collect.js';
-import { readReport } from './analysis/report.js';
-import { createStore } from './analysis/store.js';
+import { analyze } from './analysis/analyze.js';
 import { DEFAULT_PROVENANCE_EVENTS, loadConfig } from './config.js';
-import { createNiFiClient, type NiFiClient } from './nifi/client.js';
+import { createNiFiClient, type NiFiClient, type NiFiClientOptions } from './nifi/client.js';
 import { describeError } from './nifi/errors.js';
 import { getGroupFlow } from './nifi/reads.js';
 
@@ -42,13 +40,14 @@ async function main(): Promise<void> {
 
 	const separator = argv.auth?.indexOf(':') ?? -1;
 	if (argv.auth !== undefined && separator < 1) throw new Error('--auth must look like username:password.');
-	const client = createNiFiClient({
+	const connection: NiFiClientOptions = {
 		url,
 		username: argv.auth?.slice(0, separator) ?? nifi.username,
 		password: argv.auth?.slice(separator + 1) ?? nifi.password,
 		verifyTls: nifi.verifyTls,
 		caFile: nifi.caFile,
-	});
+	};
+	const client = createNiFiClient(connection);
 	await client.login();
 
 	const groupId = argv['pg-id'] ?? process.env.PG_ID ?? await askForGroup(client);
@@ -60,23 +59,19 @@ async function main(): Promise<void> {
 	const events = argv.provenance ?? provenanceFromEnvironment();
 	// The last good result stays until the new one is complete.
 	const unfinishedPath = `${filePath}.unfinished`;
-	const store = createStore(unfinishedPath);
-	const summary = await collect(client, store, {
-		groupId, signal: abort.signal, provenance: { maxEventsPerProcessor: events, sinceHours: argv.hours },
+	const { summary, report: { findings } } = await analyze({
+		connection, filePath: unfinishedPath, request: { groupId, provenanceEvents: events, provenanceHours: argv.hours },
 	}, {
 		onStep: (step, total) => console.log(`${step}${total === null ? '' : ` (${total} processors)`}`),
 		onAdvance: () => undefined,
 		onMessage: (level, text) => console.log(`  ${level === 'warning' ? 'Warning: ' : ''}${text}`),
-	}).catch((error: unknown) => {
-		store.abandon();
+	}, abort.signal).catch((error: unknown) => {
 		for (const suffix of ['', '-journal']) rmSync(`${unfinishedPath}${suffix}`, { force: true });
 		throw error;
 	});
-	store.finish();
 	renameSync(unfinishedPath, filePath);
 
 	console.log(`\n${summary.processors} processors, ${summary.connections} connections and ${summary.events} events saved to ${filePath}`);
-	const { findings } = readReport(filePath);
 	console.log(findings.length === 0 ? 'No problems found.' : `\n${findings.length} findings:`);
 	for (const finding of findings) console.log(`  [${finding.severity}] ${finding.title}. ${finding.detail}`);
 }

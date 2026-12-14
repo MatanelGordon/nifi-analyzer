@@ -1,5 +1,6 @@
 import type { ErrorRequestHandler, Request, RequestHandler, Response } from 'express';
 import { z } from 'zod';
+import { TooManyAnalyses } from '../analysis/jobs.js';
 import { SqlError } from '../analysis/sql.js';
 import { describeError, NiFiError, type NiFiErrorKind } from '../nifi/errors.js';
 import type { ApiError } from '../shared/api.js';
@@ -112,6 +113,7 @@ function toApiError(error: unknown): { readonly status: number; readonly body: A
 	if (error instanceof HttpError) return { status: error.status, body: { error: error.message, ...(error.kind && { kind: error.kind }) } };
 	if (error instanceof NiFiError) return { status: STATUS_BY_KIND[error.kind], body: { error: error.message, kind: error.kind } };
 	if (error instanceof SqlError) return { status: 400, body: { error: error.message, kind: 'invalid' } };
+	if (error instanceof TooManyAnalyses) return { status: 429, body: { error: error.message, kind: 'busy' } };
 	// Errors of Express itself, such as malformed JSON, carry a status and a safe message.
 	const status = (error as { status?: unknown } | null)?.status;
 	if (typeof status === 'number' && status >= 400 && status < 500) return { status, body: { error: describeError(error), kind: 'invalid' } };

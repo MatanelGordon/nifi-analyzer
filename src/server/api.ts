@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { EXAMPLE_QUERIES } from '../analysis/examples.js';
 import type { JobManager } from '../analysis/jobs.js';
-import { readHistory, readReport, readTables } from '../analysis/report.js';
+import { readHistory } from '../analysis/report.js';
 import { runQuery } from '../analysis/sql.js';
 import type { ApprovalStore } from '../changes/approvals.js';
 import { APP_VERSION, DEFAULT_PROVENANCE_EVENTS, MAX_PROVENANCE_EVENTS, type AppConfig } from '../config.js';
@@ -107,20 +107,18 @@ export function createApi({ config, connections, jobs, approvals, mcp }: ApiServ
 	});
 
 	// --- Analyses ------------------------------------------------------------------
-	const databaseOf = (owner: string, id: string): string => {
-		const filePath = jobs.filePath(owner, id);
-		if (!filePath) throw new HttpError(404, 'This analysis is not available any more. Run it again.');
-		return filePath;
+	const available = <T>(found: T | null): T => {
+		if (found === null) throw new HttpError(404, 'This analysis is not available any more. Run it again.');
+		return found;
 	};
+	const databaseOf = (owner: string, id: string): string => available(jobs.filePath(owner, id));
 	api.get('/analyses', (req, res) => void res.json(jobs.list(signed(req).owner) satisfies AnalysisInfo[]));
 	api.post('/analyses', (req, res) => {
 		const { owner, client } = signed(req);
 		res.status(202).json(jobs.start(owner, client, parse(analysisRequest, req.body)) satisfies AnalysisInfo);
 	});
 	api.get('/analyses/:id', (req, res) => {
-		const details: AnalysisDetails | null = jobs.get(signed(req).owner, param(req, 'id'), parse(logQuery, req.query).after);
-		if (!details) throw new HttpError(404, 'This analysis is not available any more. Run it again.');
-		res.json(details);
+		res.json(available(jobs.get(signed(req).owner, param(req, 'id'), parse(logQuery, req.query).after)) satisfies AnalysisDetails);
 	});
 	api.post('/analyses/:id/cancel', (req, res) => {
 		if (!jobs.cancel(signed(req).owner, param(req, 'id'))) throw new HttpError(409, 'This analysis is not running.');
@@ -131,17 +129,17 @@ export function createApi({ config, connections, jobs, approvals, mcp }: ApiServ
 		res.status(204).end();
 	});
 	api.get('/analyses/:id/report', (req, res) => {
-		res.json(readReport(databaseOf(signed(req).owner, param(req, 'id'))) satisfies AnalysisReport);
+		res.json(available(jobs.report(signed(req).owner, param(req, 'id'))) satisfies AnalysisReport);
 	});
 	api.get('/analyses/:id/processors/:processorId/history', (req, res) => {
 		res.json(readHistory(databaseOf(signed(req).owner, param(req, 'id')), param(req, 'processorId')) satisfies StatusPoint[]);
 	});
 	api.get('/analyses/:id/query-help', (req, res) => {
-		res.json({ tables: readTables(databaseOf(signed(req).owner, param(req, 'id'))), examples: EXAMPLE_QUERIES } satisfies QueryHelp);
+		res.json({ tables: available(jobs.tables(signed(req).owner, param(req, 'id'))), examples: EXAMPLE_QUERIES } satisfies QueryHelp);
 	});
 	api.post('/analyses/:id/query', async (req, res) => {
 		const filePath = databaseOf(signed(req).owner, param(req, 'id'));
-		res.json(await runQuery(filePath, parse(sqlRequest, req.body).sql) satisfies SqlResult);
+		res.json(await runQuery(filePath, parse(sqlRequest, req.body).sql, { signal: abortWithClient(res) }) satisfies SqlResult);
 	});
 	api.get('/analyses/:id/download', (req, res) => {
 		const { owner } = signed(req);

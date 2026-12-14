@@ -55,6 +55,17 @@ describe('mapLimit', () => {
 		expect(result).toEqual(['0:30', '1:1', '2:10']);
 	});
 
+	it('starts nothing more after a failure, and reports it when all that had started are done', async () => {
+		const done: number[] = [];
+		const work = mapLimit([1, 2, 3, 4], 2, async item => {
+			if (item === 1) throw new Error('broken');
+			await new Promise(resolve => setTimeout(resolve, 20));
+			done.push(item);
+		});
+		await expect(work).rejects.toThrow('broken');
+		expect(done).toEqual([2]);
+	});
+
 	it('returns nothing for nothing', async () => {
 		expect(await mapLimit([], 3, async () => 1)).toEqual([]);
 	});

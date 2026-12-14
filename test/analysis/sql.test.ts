@@ -76,6 +76,17 @@ describe('a query cannot do harm', () => {
 		expect(ticks).toBeGreaterThan(10);
 	});
 
+	it('by being sent many times: two run at once, the others wait, and leaving gives the place back', async () => {
+		const leave = new AbortController();
+		const endless = (signal: AbortSignal) => failureOf(runQuery(filePath, `${ENDLESS} SELECT i FROM n WHERE i < 0`, { signal }));
+		const left = [1, 2, 3].map(() => endless(leave.signal));
+		const last = runQuery(filePath, 'SELECT 1 AS one');
+		expect(await Promise.race([last, new Promise(resolve => setTimeout(resolve, 300, 'waiting'))])).toBe('waiting');
+		leave.abort();
+		expect((await Promise.all(left)).map(error => error.message)).toEqual(Array(3).fill('The query was cancelled.'));
+		expect(await last).toMatchObject({ rows: [[1]] });
+	});
+
 	it('by filling the memory', async () => {
 		const sql = `${ENDLESS} SELECT printf('%.*c', 9000, 'x') || i FROM n`;
 		expect((await failureOf(runQuery(filePath, sql, { maxRows: 1e9, maxCellLength: 1e9 }))).message).toContain('too much memory');

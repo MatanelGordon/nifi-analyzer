@@ -1,7 +1,8 @@
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createJobManager, type JobManager, type JobManagerOptions } from '../../src/analysis/jobs.js';
+import { analyze } from '../../src/analysis/analyze.js';
+import { createJobManager, TooManyAnalyses, type JobManager, type JobManagerOptions } from '../../src/analysis/jobs.js';
 import type { AnalysisRequest } from '../../src/shared/api.js';
 import { useResources } from '../support/cleanup.js';
 import { clientFor } from '../support/client.js';
@@ -16,7 +17,7 @@ const HOUR_MS = 3_600_000;
 
 function manager(options: Partial<JobManagerOptions> = {}): { readonly jobs: JobManager; readonly dataDir: string } {
 	const dataDir = options.dataDir ?? resources.tempDir();
-	const jobs = createJobManager({ ttlMs: HOUR_MS, maxParallel: 2, ...options, dataDir });
+	const jobs = createJobManager({ ttlMs: HOUR_MS, maxParallel: 2, run: analyze, ...options, dataDir });
 	resources.defer(() => jobs.close());
 	return { jobs, dataDir };
 }
@@ -40,6 +41,9 @@ describe('an analysis in the background', () => {
 		expect(done?.expiresAt).toBe((done?.finishedAt ?? 0) + HOUR_MS);
 		expect(done?.log.map(line => line.text)).toEqual(['Connected to NiFi 1.28.0', 'Found 7 processors in 4 process groups', 'Analysis completed']);
 		expect(existsSync(jobs.filePath(ANA, started.id) ?? '')).toBe(true);
+		expect(jobs.report(ANA, started.id)?.totals.processors).toBe(7);
+		expect(jobs.tables(ANA, started.id)?.map(table => table.name)).toContain('processors_info');
+		expect([jobs.report(BEN, started.id), jobs.tables(BEN, started.id)]).toEqual([null, null]);
 	});
 
 	it('only sends the log lines that are new to the browser', async () => {
@@ -135,6 +139,34 @@ describe('several analyses', () => {
 		expect([jobs.get(ANA, foreign.id), jobs.filePath(ANA, foreign.id), jobs.cancel(ANA, foreign.id), jobs.remove(ANA, foreign.id)]).toEqual([null, null, false, false]);
 		expect(await jobs.whenDone(ANA, foreign.id)).toBeNull();
 		expect(jobs.filePath(BEN, foreign.id)).not.toBeNull();
+	});
+});
+
+describe('one user', () => {
+	it('cannot start more than three at a time, which does not affect others', async () => {
+		const nifi = await resources.nifi();
+		hold(nifi);
+		const { jobs } = manager();
+		const client = clientFor(nifi);
+		const [first] = [1, 2, 3].map(() => jobs.start(ANA, client, REQUEST).id);
+		expect(() => jobs.start(ANA, client, REQUEST)).toThrow(TooManyAnalyses);
+		expect(jobs.start(BEN, client, REQUEST).state).toBe('queued');
+		jobs.cancel(ANA, first ?? '');
+		await jobs.whenDone(ANA, first ?? '');
+		expect(jobs.start(ANA, client, REQUEST).state).toBe('queued');
+	});
+
+	it('keeps the latest twenty results', async () => {
+		const client = clientFor(await resources.nifi());
+		const { jobs, dataDir } = manager();
+		const ids: string[] = [];
+		for (let i = 0; i < 22; i++) {
+			const { id } = jobs.start(ANA, client, REQUEST);
+			await jobs.whenDone(ANA, id);
+			ids.push(id);
+		}
+		expect(jobs.list(ANA).map(job => job.id)).toEqual(ids.slice(2).reverse());
+		await expect.poll(() => readdirSync(dataDir)).toHaveLength(20);
 	});
 });
 

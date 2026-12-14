@@ -273,7 +273,7 @@ JOIN processors_info s ON s.id = hops.source_id
 JOIN processors_info d ON d.id = hops.id
 JOIN processors_status_history sh ON sh.processor_id = s.id AND sh.node_id = 'TOTAL'
 JOIN processors_status_history dh ON dh.processor_id = d.id AND dh.node_id = 'TOTAL'
-  AND dh.timestamp / 60000 = sh.timestamp / 60000
+  AND dh.timestamp BETWEEN sh.timestamp / 60000 * 60000 AND sh.timestamp / 60000 * 60000 + 59999
 WHERE sh.average_lineage_duration > 0 AND dh.average_lineage_duration > 0
 GROUP BY s.id, d.id
 HAVING avg_wait_seconds > 0

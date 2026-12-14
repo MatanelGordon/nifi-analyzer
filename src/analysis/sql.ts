@@ -1,8 +1,9 @@
-import { fork } from 'node:child_process';
+import { fork, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createLimiter } from '../nifi/limiter.js';
 import type { SqlResult } from '../shared/api.js';
 
-export interface SqlLimits { readonly maxRows?: number; readonly timeoutMs?: number; readonly maxCellLength?: number }
+export interface SqlLimits { readonly maxRows?: number; readonly timeoutMs?: number; readonly maxCellLength?: number; readonly signal?: AbortSignal }
 
 /** The person's query is wrong, as opposed to something breaking. */
 export class SqlError extends Error {
@@ -11,6 +12,8 @@ export class SqlError extends Error {
 
 const DEFAULTS = { maxRows: 1000, timeoutMs: 20_000, maxCellLength: 10_000 };
 const MAX_MEMORY_MB = 512;
+/** Each one can keep a processor core busy. */
+const MAX_PARALLEL_QUERIES = 2;
 const QUERY_PROCESS = fileURLToPath(new URL('./sql-process.mjs', import.meta.url));
 
 /**
@@ -19,12 +22,21 @@ const QUERY_PROCESS = fileURLToPath(new URL('./sql-process.mjs', import.meta.url
  * SQLite does not return to JavaScript until a query produces a row, so neither a timer nor
  * ending a worker thread can stop a runaway query. Killing a process can.
  */
-export async function runQuery(filePath: string, sql: string, limits: SqlLimits = {}): Promise<SqlResult> {
-	const { timeoutMs, ...request } = { ...DEFAULTS, ...limits };
+export async function runQuery(filePath: string, sql: string, { signal, ...limits }: SqlLimits = {}): Promise<SqlResult> {
 	if (!sql.trim()) throw new SqlError('Enter a query.');
+	return limit(() => runInProcess(filePath, sql, { ...DEFAULTS, ...limits }, signal));
+}
 
+const limit = createLimiter(MAX_PARALLEL_QUERIES);
+const running = new Set<ChildProcess>();
+// A process inside a long query does not notice that the server has gone.
+process.once('exit', () => running.forEach(child => child.kill('SIGKILL')));
+
+async function runInProcess(filePath: string, sql: string, { timeoutMs, ...request }: typeof DEFAULTS, signal: AbortSignal | undefined): Promise<SqlResult> {
+	if (signal?.aborted) throw new SqlError('The query was cancelled.');
 	const startedAt = performance.now();
 	const child = fork(QUERY_PROCESS, [], { execArgv: [`--max-old-space-size=${MAX_MEMORY_MB}`], stdio: 'ignore', serialization: 'advanced' });
+	running.add(child);
 	try {
 		const answer = await new Promise<Answer>((resolve, reject) => {
 			const timer = setTimeout(
@@ -33,14 +45,18 @@ export async function runQuery(filePath: string, sql: string, limits: SqlLimits 
 			);
 			const settle = (action: () => void) => (): void => { clearTimeout(timer); action(); };
 			child.once('message', message => settle(() => resolve(message as Answer))());
-			child.once('error', error => settle(() => reject(error))());
+			// Stays in place: killing a process that never started reports another error.
+			child.on('error', error => settle(() => reject(error))());
+			signal?.addEventListener('abort', settle(() => reject(new SqlError('The query was cancelled.'))), { once: true });
 			child.once('exit', settle(() => reject(new SqlError('The query needed too much memory. Select fewer rows or columns.'))));
-			child.send({ filePath, sql, ...request });
+			// When the process ends before it has read this, “exit” tells what happened.
+			child.send({ filePath, sql, ...request }, () => undefined);
 		});
 		if (!answer.ok) throw new SqlError(answer.error);
 		return { ...answer.result, durationMs: Math.round(performance.now() - startedAt) };
 	} finally {
 		child.kill('SIGKILL');
+		running.delete(child);
 	}
 }
 

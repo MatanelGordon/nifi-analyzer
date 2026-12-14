@@ -14,6 +14,8 @@ export interface CollectOptions {
 		readonly sinceHours?: number | undefined;
 		readonly maxEventsTotal?: number;
 	};
+	/** Whether the disk can take more. Asked before every page of events. */
+	readonly hasRoom?: (() => boolean) | undefined;
 	readonly signal?: AbortSignal | undefined;
 }
 
@@ -41,14 +43,15 @@ const PROVENANCE_CONCURRENCY = 2;
 const MAX_BULLETINS = 1000;
 /** Each of these already includes the client's own retries. */
 const MAX_OUTAGES_IN_A_ROW = 10;
-/** Keeps a large flow from filling the disk. */
-const DEFAULT_MAX_EVENTS_TOTAL = 2_000_000;
+/** About 2 GB with twenty attributes per event. More takes hours to read and to query. */
+const DEFAULT_MAX_EVENTS_TOTAL = 500_000;
 
 /**
  * Reads the flow under one process group into the store.
  *
- * Only losing the connection or the starting group ends the run. Anything else that
- * cannot be read becomes an issue in the result, and the run goes on.
+ * Only losing the connection or the starting group ends the run, and once everything but the
+ * events has been read, not even that. Anything else that cannot be read becomes an issue in
+ * the result, and the run goes on.
  */
 export async function collect(client: NiFiClient, store: AnalysisStore, options: CollectOptions, progress: CollectProgress): Promise<CollectSummary> {
 	const { signal } = options;
@@ -86,7 +89,7 @@ export async function collect(client: NiFiClient, store: AnalysisStore, options:
 
 	await collectMetrics(run, processors);
 	await collectBulletins(run, flows);
-	const events = await collectProvenance(run, processors, options.provenance);
+	const events = await collectProvenance(run, processors, options);
 
 	progress.onStep('finish', null);
 	const summary: CollectSummary = {
@@ -151,8 +154,9 @@ async function collectBulletins({ client, store, report, progress, signal, bestE
 	if (bulletins) store.saveBulletins(bulletins.filter(bulletin => bulletin.groupId === null || groupIds.has(bulletin.groupId)));
 }
 
-async function collectProvenance({ client, store, report, progress, signal, bestEffort }: Run, processors: readonly Processor[], options: CollectOptions['provenance']): Promise<number> {
-	const { maxEventsPerProcessor, sinceHours, maxEventsTotal = DEFAULT_MAX_EVENTS_TOTAL } = options;
+async function collectProvenance({ client, store, report, progress, signal, bestEffort }: Run, processors: readonly Processor[], options: CollectOptions): Promise<number> {
+	const { maxEventsPerProcessor, sinceHours, maxEventsTotal = DEFAULT_MAX_EVENTS_TOTAL } = options.provenance;
+	const hasRoom = options.hasRoom ?? (() => true);
 	if (maxEventsPerProcessor <= 0) return 0;
 
 	progress.onStep('provenance', processors.length);
@@ -160,21 +164,24 @@ async function collectProvenance({ client, store, report, progress, signal, best
 	let total = 0;
 	let done = 0;
 	let forbidden = false;
-	let limitReached = false;
+	let stopped = false;
+	const stop = (reason: string): void => {
+		if (!stopped) report({ step: 'provenance', componentId: null, componentName: 'Provenance', message: `Stopped after ${total.toLocaleString('en-US')} events ${reason}` });
+		stopped = true;
+	};
 
-	await mapLimit(processors, PROVENANCE_CONCURRENCY, async processor => {
-		if (!forbidden && !limitReached) {
+	const readAll = mapLimit(processors, PROVENANCE_CONCURRENCY, async processor => {
+		if (!forbidden && !stopped) {
 			await bestEffort(async () => {
 				const query = { componentId: processor.id, maxResults: maxEventsPerProcessor, ...(since !== undefined && { since }) };
 				const onIncomplete = (reason: string): void => report({
 					step: 'provenance', componentId: processor.id, componentName: processor.name, message: `The events of some cluster nodes are missing. ${reason}`,
 				});
 				for await (const events of streamProvenance(client, query, { signal, onIncomplete })) {
+					if (stopped) return;
+					if (!hasRoom()) return stop('because the disk is nearly full.');
 					total += store.saveProvenance(events);
-					if (total < maxEventsTotal) continue;
-					if (!limitReached) report({ step: 'provenance', componentId: null, componentName: 'Provenance', message: `Stopped after ${total.toLocaleString('en-US')} events to protect the disk. Analyse a smaller group or lower the limit per processor.` });
-					limitReached = true;
-					return;
+					if (total >= maxEventsTotal) return stop('to protect the disk. Analyse a smaller group or lower the limit per processor.');
 				}
 			}, (message, error) => {
 				// Without the policy every processor fails the same way, so say it once and stop.
@@ -187,6 +194,11 @@ async function collectProvenance({ client, store, report, progress, signal, best
 			});
 		}
 		progress.onAdvance('provenance', ++done, processors.length);
+	});
+	await readAll.catch((error: unknown) => {
+		if (signal?.aborted) throw error;
+		// Everything else has been read by now and is worth keeping.
+		stop(`because the rest could not be read. ${describeError(error)}`);
 	});
 	return total;
 }

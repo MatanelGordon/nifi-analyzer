@@ -1,10 +1,9 @@
 import { z } from 'zod';
-import { readReport, readTables } from '../analysis/report.js';
 import { runQuery, SqlError } from '../analysis/sql.js';
 import { findComponent } from '../changes/resolve.js';
 import { componentReference } from '../changes/steps.js';
 import { MAX_PROVENANCE_EVENTS } from '../config.js';
-import type { AnalysisInfo } from '../shared/api.js';
+import type { AnalysisInfo, TableInfo } from '../shared/api.js';
 import { answer, READ_ONLY, type McpContext, type RegisterTools } from './context.js';
 import { report, sqlTable } from './format.js';
 
@@ -54,7 +53,7 @@ export const registerAnalysisTools: RegisterTools = (server, context) => {
 		annotations: READ_ONLY,
 	}, ({ full, analysis_id }) => answer(async () => full
 		? context.schemaDoc()
-		: readTables(databaseOf(context, analysis_id)).map(t => `${t.name} (${t.rows} rows): ${t.columns.map(c => c.name).join(', ')}`).join('\n')));
+		: tablesOf(context, analysis_id).map(t => `${t.name} (${t.rows} rows): ${t.columns.map(c => c.name).join(', ')}`).join('\n')));
 };
 
 async function waitForAnalysis({ jobs, owner }: McpContext, id: string): Promise<string> {
@@ -62,7 +61,8 @@ async function waitForAnalysis({ jobs, owner }: McpContext, id: string): Promise
 	await Promise.race([jobs.whenDone(owner, id), timeout]);
 	const job = jobs.get(owner, id);
 	if (!job) throw new SqlError('There is no analysis with this id. It may have expired.');
-	if (job.state === 'completed') return report(id, readReport(jobs.filePath(owner, id) ?? ''));
+	const result = jobs.report(owner, id);
+	if (result) return report(id, result);
 	if (job.state === 'failed') throw new SqlError(`The analysis failed: ${job.error}`);
 	if (job.state === 'cancelled') return 'The analysis was cancelled.';
 	return `Still running (${job.step ?? 'waiting for its turn'}${job.total ? `, ${job.done} of ${job.total}` : ''}). Call nifi_analysis_result with analysis_id ${id} to keep waiting.`;
@@ -74,8 +74,13 @@ function latest({ jobs, owner }: McpContext): AnalysisInfo {
 	return job;
 }
 
-function databaseOf(context: McpContext, id: string | undefined): string {
-	const filePath = context.jobs.filePath(context.owner, id ?? latest(context).id);
-	if (!filePath) throw new SqlError('This analysis is not available. Call nifi_analyze first.');
-	return filePath;
+const databaseOf = (context: McpContext, id: string | undefined): string =>
+	available(context.jobs.filePath(context.owner, id ?? latest(context).id));
+
+const tablesOf = (context: McpContext, id: string | undefined): readonly TableInfo[] =>
+	available(context.jobs.tables(context.owner, id ?? latest(context).id));
+
+function available<T>(found: T | null): T {
+	if (found === null) throw new SqlError('This analysis is not available. Call nifi_analyze first.');
+	return found;
 }

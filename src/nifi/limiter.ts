@@ -23,7 +23,10 @@ export function createLimiter(max: number): Limiter {
 	};
 }
 
-/** Maps with limited concurrency, keeping order. After a failure no further item is started. */
+/**
+ * Maps with limited concurrency, keeping order. After a failure no further item is started, and
+ * the failure is reported once the items that had started are done too.
+ */
 export async function mapLimit<T, R>(
 	items: readonly T[],
 	max: number,
@@ -31,7 +34,7 @@ export async function mapLimit<T, R>(
 ): Promise<R[]> {
 	const limit = createLimiter(max);
 	let failure: { readonly error: unknown } | null = null;
-	return Promise.all(items.map((item, index) => limit(async () => {
+	const outcomes = await Promise.allSettled(items.map((item, index) => limit(async () => {
 		if (failure) throw failure.error;
 		try {
 			return await worker(item, index);
@@ -40,4 +43,6 @@ export async function mapLimit<T, R>(
 			throw error;
 		}
 	})));
+	if (failure) throw (failure as { readonly error: unknown }).error;
+	return outcomes.flatMap(outcome => outcome.status === 'fulfilled' ? [outcome.value] : []);
 }

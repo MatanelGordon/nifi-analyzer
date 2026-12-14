@@ -188,7 +188,8 @@ interface PageQuery extends ProvenanceQuery {
 
 async function runQuery(client: NiFiClient, query: PageQuery, options: ProvenanceOptions): Promise<Page> {
 	const { signal } = options;
-	const submitted = (await client.post<ProvenanceResponse>('/provenance', { provenance: { request: toRequest(query) } }, { signal })).provenance;
+	// Starting a search changes nothing in NiFi, so it can be repeated like a read.
+	const submitted = (await client.post<ProvenanceResponse>('/provenance', { provenance: { request: toRequest(query) } }, { signal, retry: true })).provenance;
 	const id = submitted?.id;
 	if (!id) throw new NiFiError('server', 'NiFi did not start the provenance query.');
 

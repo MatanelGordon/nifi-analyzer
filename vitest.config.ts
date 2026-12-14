@@ -22,6 +22,9 @@ export default defineConfig({
 				'src/server/index.ts',
 				'src/mcp/stdio.ts',
 				'src/analysis/sql-process.mjs',
+				// The same for threads (test/analysis/thread.test.ts).
+				'src/analysis/thread-entry.ts',
+				'src/analysis/thread-entry.dev.mjs',
 			],
 			thresholds: { lines: 80, functions: 80, statements: 80, branches: 75 },
 		},

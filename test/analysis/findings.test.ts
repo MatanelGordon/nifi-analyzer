@@ -117,6 +117,19 @@ describe('a long wait between two processors', () => {
 		expect(find('queue-wait', waiting(1000, 121_000))).toMatchObject([{ connectionId: 'a->b', component: { id: 'b' }, detail: 'On average 2.0 min pass between “a” and “b”.' }]);
 	});
 
+	it('is found quickly in a large flow with a whole day of history', () => {
+		const ids = Array.from({ length: 300 }, (_, i) => `p${i}`);
+		const day = Array.from({ length: 288 }, (_, i) => NOW + i * 300_000);
+		const file = database(store => {
+			store.saveGroup(aFlow({ processors: ids.map(id => aProcessor({ id })), connections: ids.slice(1).map((id, i) => aConnection(`p${i}`, id)) }));
+			ids.forEach((id, i) => store.saveHistory(id, { total: day.map(time => aPoint(time, { averageLineageMs: 1 + i * 100_000 })), nodes: [] }));
+		});
+		const startedAt = performance.now();
+		expect(inDatabase(file, readFindings).filter(finding => finding.kind === 'queue-wait')).toHaveLength(25);
+		// Comparing every point with every other one took half a minute.
+		expect(performance.now() - startedAt).toBeLessThan(4000);
+	}, 30_000);
+
 	it('is not reported under a minute, or when one side had nothing to do', () => {
 		expect(find('queue-wait', waiting(1000, 50_000))).toEqual([]);
 		expect(find('queue-wait', waiting(0, 500_000))).toEqual([]);
