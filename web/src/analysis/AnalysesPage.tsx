@@ -1,8 +1,8 @@
-import { useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { useWorkspace } from '../app-context.js';
 import { Empty, Failure, Loading } from '../components/feedback.js';
 import { dateTime, plural } from '../format.js';
-import { linkTo } from '../hooks/use-route.js';
+import { linkTo, navigate } from '../hooks/use-route.js';
 import { Icon, type IconName } from '../icons.js';
 import type { AnalysisInfo, AnalysisState } from '../types.js';
 import { AnalysisView } from './AnalysisView.js';
@@ -13,6 +13,11 @@ export function AnalysesPage({ analysisId }: { readonly analysisId: string | nul
 	const [isStarting, setStarting] = useState(false);
 	const list = analyses.data?.toSorted((a, b) => b.createdAt - a.createdAt) ?? [];
 	const shown = list.find(analysis => analysis.id === analysisId) ?? (analysisId ? null : list[0] ?? null);
+	// From here on the page stays with this analysis, also when an AI client starts another one.
+	const shownId = shown?.id;
+	useEffect(() => {
+		if (analysisId === null && shownId) navigate({ page: 'analyses', analysisId: shownId }, { replace: true });
+	}, [analysisId, shownId]);
 	const startButton = <button type="button" className="button primary" onClick={() => setStarting(true)}><Icon name="plus" size={14} />New analysis</button>;
 
 	return (
@@ -23,7 +28,7 @@ export function AnalysesPage({ analysisId }: { readonly analysisId: string | nul
 				<ul className="run-list">
 					{list.map(analysis => <RunItem key={analysis.id} analysis={analysis} isCurrent={analysis.id === shown?.id} />)}
 				</ul>
-				{list.length > 0 && <p className="side-note muted">Analyses are deleted {app.analysisTtlHours} hours after they finish. Download the ones you want to keep.</p>}
+				{list.length > 0 && <p className="side-note muted">Analyses are deleted {plural(app.analysisTtlHours, 'hour')} after they finish, and when NiFi Analyzer restarts. Download the ones you want to keep.</p>}
 			</aside>
 			<section className="content">
 				{shown && <AnalysisView key={shown.id} analysisId={shown.id} onAgain={() => setStarting(true)} />}
@@ -46,7 +51,7 @@ const STATES: Readonly<Record<AnalysisState, { readonly icon: IconName; readonly
 	queued: { icon: 'clock', tone: '', text: 'Waiting to start' },
 	running: { icon: 'validating', tone: '', text: 'Running' },
 	completed: { icon: 'check', tone: 'good', text: 'Finished' },
-	failed: { icon: 'invalid', tone: 'critical', text: 'Failed' },
+	failed: { icon: 'critical', tone: 'critical', text: 'Failed' },
 	cancelled: { icon: 'stopped', tone: 'stopped', text: 'Cancelled' },
 };
 

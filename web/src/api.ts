@@ -11,13 +11,25 @@ export class RequestError extends Error {
 	get isSignedOut(): boolean { return this.kind === 'signed-out'; }
 }
 
-const signedOutListeners = new Set<() => void>();
+const signedOutListeners = new Set<(reason: string) => void>();
 
-/** Called when the server no longer knows this browser, whichever request found out. */
-export function onSignedOut(listener: () => void): () => void {
+/** Called when the server no longer knows this tab, whichever request found out. */
+export function onSignedOut(listener: (reason: string) => void): () => void {
 	signedOutListeners.add(listener);
 	return () => void signedOutListeners.delete(listener);
 }
+
+/** What the server calls a page that does not belong to a sign-in yet. */
+const NO_SESSION = '1';
+/**
+ * The cookie belongs to the whole browser. The key says which sign-in this tab is about, so that
+ * the server refuses a tab that still shows another NiFi than the one the cookie now leads to.
+ */
+let sessionKey = NO_SESSION;
+const remember = (session: SessionInfo): SessionInfo => {
+	sessionKey = session.key;
+	return session;
+};
 
 interface Options { readonly method?: 'GET' | 'POST' | 'DELETE'; readonly body?: unknown; readonly signal?: AbortSignal | undefined }
 
@@ -25,7 +37,7 @@ async function request<T>(path: string, { method = 'GET', body, signal }: Option
 	const response = await send(path, {
 		method,
 		signal: signal ?? null,
-		headers: { 'x-nifi-analyzer': '1', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+		headers: { 'x-nifi-analyzer': sessionKey, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
 		body: body === undefined ? null : JSON.stringify(body),
 	});
 	const text = await response.text();
@@ -36,7 +48,10 @@ async function request<T>(path: string, { method = 'GET', body, signal }: Option
 	const error = new RequestError(
 		failure?.error ?? `The server answered with an unexpected error (${response.status}).`, response.status, failure?.kind
 	);
-	if (error.isSignedOut) signedOutListeners.forEach(listener => listener());
+	if (error.isSignedOut) {
+		sessionKey = NO_SESSION;
+		signedOutListeners.forEach(listener => listener(error.message));
+	}
 	throw error;
 }
 
@@ -61,9 +76,12 @@ const id = encodeURIComponent;
 
 export const api = {
 	app: () => request<AppInfo>('/api/app'),
-	session: () => request<SessionInfo>('/api/session'),
-	signIn: (body: SignInRequest) => request<SessionInfo>('/api/session', { method: 'POST', body }),
-	signOut: () => request<null>('/api/session', { method: 'DELETE' }),
+	session: () => request<SessionInfo>('/api/session').then(remember),
+	signIn: (body: SignInRequest) => request<SessionInfo>('/api/session', { method: 'POST', body }).then(remember),
+	signOut: async () => {
+		await request<null>('/api/session', { method: 'DELETE' });
+		sessionKey = NO_SESSION;
+	},
 
 	status: (signal?: AbortSignal) => request<LiveStatus>('/api/status', { signal }),
 	group: (groupId: string, signal?: AbortSignal) => request<GroupFlow>(`/api/groups/${id(groupId)}`, { signal }),

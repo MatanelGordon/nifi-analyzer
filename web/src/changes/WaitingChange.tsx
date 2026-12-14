@@ -9,7 +9,7 @@ export function WaitingChange({ change, others }: { readonly change: ChangeReque
 	const [first] = change.steps;
 	const more = change.steps.length - 1;
 	return (
-		<section className="waiting" aria-live="polite">
+		<section className="waiting-banner" aria-live="polite">
 			<Icon name="clock" size={18} />
 			<p>
 				<strong>{change.requestedBy} asks to change NiFi.</strong>{' '}

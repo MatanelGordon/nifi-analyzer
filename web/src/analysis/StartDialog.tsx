@@ -53,6 +53,7 @@ export function StartDialog({ onClose }: { readonly onClose: () => void }): Reac
 						))}
 						<option value="other">Another process group, by its id</option>
 					</select>
+					{root.error && <span className="hint">The process groups could not be listed. {root.error.message} <button type="button" className="link-button" onClick={root.reload}>Try again</button></span>}
 				</div>
 				{choice === 'other' && (
 					<div className="field">

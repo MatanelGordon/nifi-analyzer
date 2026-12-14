@@ -13,12 +13,27 @@ const STATES: Readonly<Record<ChangeState, { readonly icon: IconName; readonly t
 	done: { icon: 'check', tone: 'good', text: 'Done' },
 	rejected: { icon: 'close', tone: 'stopped', text: 'Rejected' },
 	expired: { icon: 'clock', tone: '', text: 'Expired' },
-	failed: { icon: 'invalid', tone: 'critical', text: 'Failed' },
+	failed: { icon: 'critical', tone: 'critical', text: 'Failed' },
 };
 
-export function ChangeCard({ change }: { readonly change: ChangeRequest }): ReactElement {
+const OUTCOMES: Readonly<Record<Exclude<ChangeState, 'waiting'>, string>> = {
+	running: 'Approved. NiFi is being changed.',
+	done: 'Approved and done.',
+	rejected: 'Rejected. NiFi was not changed.',
+	expired: 'Nobody decided in time. NiFi was not changed.',
+	failed: 'Approved, but not everything worked.',
+};
+
+interface ChangeCardProps {
+	readonly change: ChangeRequest;
+	/** The outcome takes the place of the buttons, so that the cards below do not move up under the pointer. */
+	readonly isInPlace?: boolean;
+}
+
+export function ChangeCard({ change, isInPlace = false }: ChangeCardProps): ReactElement {
 	const { icon, tone, text } = STATES[change.state];
 	const isWaiting = change.state === 'waiting';
+	const outcome = change.state === 'waiting' ? null : OUTCOMES[change.state];
 	return (
 		<article className={`panel change ${change.state}`}>
 			<header className="panel-head">
@@ -35,14 +50,17 @@ export function ChangeCard({ change }: { readonly change: ChangeRequest }): Reac
 				<ChangeSteps steps={change.steps} isSingle={change.steps.length === 1} />
 				{change.error && <Failure error={change.error} />}
 				{isWaiting && <Decision change={change} />}
+				{isInPlace && outcome && <p className="change-outcome muted" role="status">{outcome}</p>}
 			</div>
 		</article>
 	);
 }
 
-const STEP_ICONS: Readonly<Record<ChangeStepInfo['state'], IconName | null>> = { waiting: null, running: 'validating', done: 'check', failed: 'invalid', skipped: 'minus' };
+const STEP_ICONS: Readonly<Record<ChangeStepInfo['state'], IconName | null>> = { waiting: null, running: 'validating', done: 'check', failed: 'critical', skipped: 'minus' };
 
-function ChangeSteps({ steps, isSingle }: { readonly steps: readonly ChangeStepInfo[]; readonly isSingle: boolean }): ReactElement {
+function ChangeSteps({ steps, isSingle }: { readonly steps: readonly ChangeStepInfo[]; readonly isSingle: boolean }): ReactElement | null {
+	// The title of the card already says what the only step does.
+	if (isSingle && steps.every(step => step.warnings.length === 0 && !step.result && step.state !== 'skipped')) return null;
 	return (
 		<ol className={`change-steps ${isSingle ? 'single' : ''}`}>
 			{steps.map((step, index) => {
@@ -55,7 +73,6 @@ function ChangeSteps({ steps, isSingle }: { readonly steps: readonly ChangeStepI
 							{step.warnings.map(warning => <p key={warning} className="change-warning"><Icon name="invalid" size={13} />{warning}</p>)}
 							{step.result && <p className="muted">{step.result}</p>}
 							{step.state === 'skipped' && <p className="muted">Not done, because an earlier step failed.</p>}
-							{isSingle && step.warnings.length === 0 && !step.result && <p className="muted">One step, no side effects found.</p>}
 						</div>
 					</li>
 				);
@@ -65,12 +82,13 @@ function ChangeSteps({ steps, isSingle }: { readonly steps: readonly ChangeStepI
 }
 
 /** Approve is never the default button: pressing Enter must not change NiFi. */
-export function Decision({ change, onDecided }: { readonly change: ChangeRequest; readonly onDecided?: () => void }): ReactElement {
+function Decision({ change }: { readonly change: ChangeRequest }): ReactElement {
 	const { changes } = useWorkspace();
+	const [isDecided, setDecided] = useState(false);
 	const decide = useAction(async (decision: 'approve' | 'reject') => {
 		try {
 			await api.decide(change.id, decision);
-			onDecided?.();
+			setDecided(true);
 		} finally {
 			changes.reload();
 		}
@@ -79,8 +97,8 @@ export function Decision({ change, onDecided }: { readonly change: ChangeRequest
 		<>
 			<Failure error={decide.error} />
 			<div className="button-row">
-				<button type="button" className="button primary" disabled={decide.isRunning} onClick={() => void decide.run('approve')}><Icon name="check" size={14} />Approve</button>
-				<button type="button" className="button danger" disabled={decide.isRunning} onClick={() => void decide.run('reject')}>Reject</button>
+				<button type="button" className="button primary" disabled={decide.isRunning || isDecided} onClick={() => void decide.run('approve')}><Icon name="check" size={14} />Approve</button>
+				<button type="button" className="button danger" disabled={decide.isRunning || isDecided} onClick={() => void decide.run('reject')}>Reject</button>
 			</div>
 		</>
 	);

@@ -12,6 +12,7 @@ export async function copyText(text: string): Promise<boolean> {
 		await navigator.clipboard.writeText(text);
 		return true;
 	} catch {
+		const focused = document.activeElement;
 		const area = document.createElement('textarea');
 		area.value = text;
 		area.className = 'visually-hidden';
@@ -20,6 +21,7 @@ export async function copyText(text: string): Promise<boolean> {
 		area.select();
 		const copied = document.execCommand('copy');
 		area.remove();
+		if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
 		return copied;
 	}
 }

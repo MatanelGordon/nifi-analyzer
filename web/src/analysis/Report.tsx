@@ -14,14 +14,16 @@ export function Report({ details, report }: { readonly details: AnalysisDetails;
 	const [tab, setTab] = useState<TabKey>('findings');
 	const tabs = [
 		{ key: 'findings', label: 'Findings', count: report.findings.length },
-		{ key: 'processors', label: 'Processors', count: report.processors.length },
-		{ key: 'queues', label: 'Queues', count: report.queues.length },
+		{ key: 'processors', label: 'Processors', count: report.totals.processors },
+		{ key: 'queues', label: 'Queues', count: report.totals.queues },
 		...(report.issues.length > 0 ? [{ key: 'issues', label: 'Could not be read', count: report.issues.length } as const] : []),
 	] as const;
 	return (
 		<div className="panel">
 			<Tabs label="Results" tabs={tabs} selected={tab} onSelect={setTab}>
 				{tab === 'findings' && <Findings findings={report.findings} processors={details.summary?.processors ?? report.processors.length} />}
+				{tab === 'processors' && <CutOff shown={report.processors.length} total={report.totals.processors} what="processors" order="busiest" />}
+				{tab === 'queues' && <CutOff shown={report.queues.length} total={report.totals.queues} what="queues" order="fullest" />}
 				{tab === 'processors' && <DataTable label="Processors" rows={report.processors} columns={PROCESSOR_COLUMNS} rowKey={row => row.id} initialSort={{ key: 'load', isDescending: true }} />}
 				{tab === 'queues' && <DataTable label="Queues" rows={report.queues} columns={QUEUE_COLUMNS} rowKey={row => row.id} initialSort={{ key: 'percent', isDescending: true }} />}
 				{tab === 'issues' && (
@@ -33,6 +35,12 @@ export function Report({ details, report }: { readonly details: AnalysisDetails;
 			</Tabs>
 		</div>
 	);
+}
+
+/** Sorting only moves what is in the table, so it matters that some are not. */
+function CutOff({ shown, total, what, order }: { readonly shown: number; readonly total: number; readonly what: string; readonly order: string }): ReactElement | null {
+	if (shown >= total) return null;
+	return <p className="panel-note muted">{count(shown)} of {count(total)} {what}, {order} first. The database has all of them.</p>;
 }
 
 const SEVERITIES: readonly Severity[] = ['critical', 'warning', 'info'];

@@ -1,10 +1,11 @@
 import { memo, type ReactElement, type ReactNode } from 'react';
-import { STATUS_ICONS } from '../components/status.js';
-import { bytes, count, duration, percent } from '../format.js';
+import { SeverityIcon, severityText, STATUS_ICONS } from '../components/status.js';
+import { bytes, count, duration, percent, plural } from '../format.js';
 import { Icon, type IconName } from '../icons.js';
 import type { Finding, Point, Port, ProcessGroup, Processor, RemoteGroup } from '../types.js';
 import { SIZES, type Size } from './geometry.js';
 import { worstOf } from './insights.js';
+import { versionState } from './version.js';
 
 interface CardEvents {
 	readonly onSelect: (id: string) => void;
@@ -27,12 +28,13 @@ const NONE: readonly Finding[] = [];
 
 function Frame({ id, kind, label, position, size, isSelected, isReadable, findings, onSelect, onOpen, children }: FrameProps): ReactElement {
 	const worst = worstOf(findings);
+	const problems = worst && `, ${plural(findings.length, 'finding')}, the worst is ${severityText(worst)}`;
 	return (
 		<button
-			type="button"
+			type="button" data-id={id}
 			className={`card ${kind} ${isSelected ? 'selected' : ''} ${isReadable ? '' : 'unreadable'} ${worst ? `has-${worst}` : ''}`}
 			style={{ transform: `translate(${position.x}px, ${position.y}px)`, width: size.width, height: size.height }}
-			aria-label={label} aria-pressed={isSelected}
+			aria-label={`${label}${problems ?? ''}`} aria-pressed={isSelected}
 			onClick={event => {
 				event.stopPropagation();
 				onSelect(id);
@@ -42,15 +44,16 @@ function Frame({ id, kind, label, position, size, isSelected, isReadable, findin
 			{children}
 			{worst && (
 				<span className={`card-badge ${worst}`} title={findings.map(finding => finding.title).join('\n')}>
-					<Icon name={worst === 'info' ? 'info' : 'invalid'} size={13} />{findings.length}
+					<SeverityIcon severity={worst} />{findings.length}
 				</span>
 			)}
 		</button>
 	);
 }
 
-function Stat({ label, children }: { readonly label: string; readonly children: ReactNode }): ReactElement {
-	return <span className="stat"><span className="stat-label">{label}</span><span className="stat-value">{children}</span><span className="stat-window">5 min</span></span>;
+/** `isNow` marks what is true at this moment. Everything else is a total of the last five minutes. */
+function Stat({ label, isNow = false, children }: { readonly label: string; readonly isNow?: boolean; readonly children: ReactNode }): ReactElement {
+	return <span className="stat"><span className="stat-label">{label}</span><span className="stat-value">{children}</span>{!isNow && <span className="stat-window">5 min</span>}</span>;
 }
 
 const amount = (files: number, size: number): string => `${count(files)} (${bytes(size)})`;
@@ -109,13 +112,14 @@ interface GroupCardProps extends CardEvents {
 
 export const GroupCard = memo(function GroupCard({ group: g, isSelected, findings = NONE, onSelect, onOpen }: GroupCardProps): ReactElement {
 	const t = g.throughput;
+	const version = g.version && versionState(g.version);
 	return (
 		<Frame
 			id={g.id} kind="group" position={g.position} size={SIZES.group} isSelected={isSelected} isReadable={g.readable} findings={findings}
-			onSelect={onSelect} onOpen={onOpen} label={`Process group ${g.name}, ${g.running} running, ${g.stopped} stopped, ${g.invalid} invalid`}
+			onSelect={onSelect} onOpen={onOpen} label={`Process group ${g.name}, ${g.running} running, ${g.stopped} stopped, ${g.invalid} invalid${g.version && version ? `, version ${g.version.version}, ${version.text}` : ''}`}
 		>
 			<span className="group-head">
-				{g.version && <span className={`group-version ${g.version.state.toLowerCase()}`} title={`${g.version.flowName}, version ${g.version.version}`}><Icon name="changes" size={15} /></span>}
+				{g.version && version && <span className={`group-version ${g.version.state.toLowerCase()}`} title={`${g.version.flowName}, version ${g.version.version}, ${version.text}`}><Icon name={version.icon} size={15} /></span>}
 				<span className="card-name">{g.readable ? g.name : 'No permission to view'}</span>
 			</span>
 			<span className="group-counts">
@@ -126,7 +130,7 @@ export const GroupCard = memo(function GroupCard({ group: g, isSelected, finding
 				{t.activeThreads > 0 && <span className="card-threads" title="Active threads"><Icon name="threads" size={11} />{t.activeThreads}</span>}
 			</span>
 			<span className="card-stats">
-				<Stat label="Queued">{amount(g.queuedCount, g.queuedBytes)}</Stat>
+				<Stat label="Queued" isNow>{amount(g.queuedCount, g.queuedBytes)}</Stat>
 				<Stat label="In">{amount(t.inCount, t.inBytes)} → {g.inputPorts}</Stat>
 				<Stat label="Read/Write">{bytes(t.readBytes)} / {bytes(t.writtenBytes)}</Stat>
 				<Stat label="Out">{g.outputPorts} → {amount(t.outCount, t.outBytes)}</Stat>

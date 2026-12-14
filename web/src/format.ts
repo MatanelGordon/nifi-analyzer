@@ -42,9 +42,17 @@ const dayAndTime = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'sh
 export const clock = (at: number): string => timeOfDay.format(at);
 export const clockWithSeconds = (at: number): string => timeWithSeconds.format(at);
 
+/** Ends a message from elsewhere with a full stop, so that another sentence can follow. */
+export const asSentence = (message: string): string => (/[.!?]$/.test(message.trim()) ? message.trim() : `${message.trim()}.`);
+
 export function dateTime(at: number, now = Date.now()): string {
 	const isToday = new Date(at).toDateString() === new Date(now).toDateString();
 	return isToday ? `Today ${clock(at)}` : dayAndTime.format(at);
+}
+
+/** How to write the times of one period: with the day when it runs over midnight. */
+export function timesBetween(from: number, to: number): (at: number) => string {
+	return new Date(from).toDateString() === new Date(to).toDateString() ? clock : at => dayAndTime.format(at);
 }
 
 export function ago(at: number, now = Date.now()): string {

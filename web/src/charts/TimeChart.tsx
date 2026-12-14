@@ -1,5 +1,5 @@
 import { useId, useState, type KeyboardEvent, type ReactElement } from 'react';
-import { clock, dateTime } from '../format.js';
+import { dateTime, timesBetween } from '../format.js';
 import { nearestIndex, thin, ticksFor } from './scale.js';
 
 /** Null means that there was nothing to measure, which is not the same as zero. */
@@ -28,6 +28,7 @@ export function TimeChart<T extends { readonly timestamp: number }>({ title, poi
 	const last = shown.at(-1);
 	if (!first || !last || shown.length < 2) return <p className="muted chart-empty">{title}: not enough history yet.</p>;
 
+	const time = timesBetween(first.timestamp, last.timestamp);
 	const ticks = ticksOf(Math.max(...shown.flatMap(point => series.map(s => s.value(point) ?? 0))));
 	const top = ticks.at(-1) || 1;
 	const x = (time: number): number => EDGE.left + ((time - first.timestamp) / (last.timestamp - first.timestamp)) * PLOT.width;
@@ -76,8 +77,8 @@ export function TimeChart<T extends { readonly timestamp: number }>({ title, poi
 							<text className="chart-tick" x={EDGE.left - 6} y={y(tick)} dy="0.32em" textAnchor="end">{format(tick)}</text>
 						</g>
 					))}
-					<text className="chart-tick" x={EDGE.left} y={SIZE.height - 5}>{clock(first.timestamp)}</text>
-					<text className="chart-tick" x={SIZE.width - EDGE.right} y={SIZE.height - 5} textAnchor="end">{clock(last.timestamp)}</text>
+					<text className="chart-tick" x={EDGE.left} y={SIZE.height - 5}>{time(first.timestamp)}</text>
+					<text className="chart-tick" x={SIZE.width - EDGE.right} y={SIZE.height - 5} textAnchor="end">{time(last.timestamp)}</text>
 					{series.map((s, i) => <path key={s.name} className={`chart-line line-${i + 1}`} d={line(s)} />)}
 					{current && (
 						<g>
@@ -91,7 +92,7 @@ export function TimeChart<T extends { readonly timestamp: number }>({ title, poi
 				</svg>
 				{current && (
 					<div className={`chart-tip ${x(current.timestamp) > SIZE.width / 2 ? 'left' : ''}`} style={{ left: `${(x(current.timestamp) / SIZE.width) * 100}%` }} role="status">
-						<span className="muted">{clock(current.timestamp)}</span>
+						<span className="muted">{time(current.timestamp)}</span>
 						{series.map((s, i) => <span key={s.name} className="chart-tip-row"><i className={`key-${i + 1}`} /><strong>{read(s, current)}</strong> {series.length > 1 && s.name}</span>)}
 					</div>
 				)}

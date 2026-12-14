@@ -5,9 +5,9 @@ import { useResource } from '../hooks/use-resource.js';
 import { navigate } from '../hooks/use-route.js';
 import { Icon, type IconName } from '../icons.js';
 import type { SearchHit } from '../types.js';
+import { chosenHit, hitsOnCanvas, nothingFound } from './search.js';
 
 const TYPING_PAUSE_MS = 250;
-const MAX_HITS = 30;
 
 const KINDS: Readonly<Record<SearchHit['kind'], { readonly icon: IconName; readonly text: string }>> = {
 	PROCESSOR: { icon: 'processor', text: 'Processor' },
@@ -22,9 +22,6 @@ const KINDS: Readonly<Record<SearchHit['kind'], { readonly icon: IconName; reado
 	PARAMETER: { icon: 'key', text: 'Parameter' },
 };
 
-/** NiFi has no place on the canvas for these two. */
-const isOnCanvas = (hit: SearchHit): boolean => hit.kind !== 'CONTROLLER_SERVICE' && hit.kind !== 'PARAMETER';
-
 export function SearchBox(): ReactElement {
 	const [text, setText] = useState('');
 	const [isOpen, setOpen] = useState(false);
@@ -33,7 +30,7 @@ export function SearchBox(): ReactElement {
 	const input = useRef<HTMLInputElement>(null);
 	const wanted = useDebounced(text.trim(), TYPING_PAUSE_MS);
 	const { data, error, isLoading } = useResource(wanted ? `search:${wanted}` : null, signal => api.search(wanted, signal));
-	const hits = (data ?? []).filter(isOnCanvas).slice(0, MAX_HITS);
+	const hits = hitsOnCanvas(data);
 
 	useEffect(() => setActive(0), [data]);
 
@@ -45,11 +42,16 @@ export function SearchBox(): ReactElement {
 	};
 	const onKeyDown = (event: KeyboardEvent): void => {
 		if (event.key === 'Escape') return input.current?.blur();
-		if (event.key === 'Enter' && hits[active]) return open(hits[active]);
+		if (event.key === 'Enter') {
+			const hit = chosenHit(text, wanted, hits, active);
+			return hit ? open(hit) : undefined;
+		}
 		const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
 		if (step === 0 || hits.length === 0) return;
 		event.preventDefault();
-		setActive(current => (current + step + hits.length) % hits.length);
+		const next = (active + step + hits.length) % hits.length;
+		setActive(next);
+		document.getElementById(`${listId}-${next}`)?.scrollIntoView({ block: 'nearest' });
 	};
 
 	return (
@@ -67,7 +69,7 @@ export function SearchBox(): ReactElement {
 			{isOpen && wanted && (
 				<div className="search-results" tabIndex={-1}>
 					{error && <p className="search-note">{error.message}</p>}
-					{!error && hits.length === 0 && <p className="search-note">{isLoading ? 'Searching' : `Nothing matches “${wanted}”.`}</p>}
+					{!error && hits.length === 0 && <p className="search-note">{isLoading ? 'Searching' : nothingFound(wanted, data ?? [])}</p>}
 					<ul id={listId} role="listbox" aria-label="Search results">
 						{hits.map((hit, index) => (
 							<li

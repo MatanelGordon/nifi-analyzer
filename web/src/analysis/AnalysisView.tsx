@@ -36,7 +36,7 @@ function Body({ details, log, onAgain }: { readonly details: AnalysisDetails; re
 		case 'completed':
 			return <Completed details={details} log={log} />;
 		case 'cancelled':
-			return <Empty icon="stopped" title="You cancelled this analysis"><p>Nothing was kept.</p><button type="button" className="button primary" onClick={onAgain}>New analysis</button></Empty>;
+			return <Empty icon="stopped" title="This analysis was cancelled"><p>Nothing was kept.</p><button type="button" className="button primary" onClick={onAgain}>New analysis</button></Empty>;
 		case 'failed':
 			return (
 				<div className="content-pad stack">
@@ -86,6 +86,7 @@ function AnalysisHead({ details }: { readonly details: AnalysisDetails }): React
 				)}
 				{isOver && <button type="button" className="icon-button" aria-label="Delete this analysis" title="Delete" onClick={() => setDeleting(true)}><Icon name="trash" /></button>}
 			</div>
+			{!isOver && <Failure error={cancel.error} />}
 			{isDeleting && (
 				<Dialog
 					title="Delete this analysis?" onClose={() => setDeleting(false)}

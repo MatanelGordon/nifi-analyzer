@@ -5,11 +5,11 @@ import { useResource } from '../hooks/use-resource.js';
 import { Icon, type IconName } from '../icons.js';
 import { SearchBox } from './SearchBox.js';
 
-const STATUS_EVERY_MS = 10_000;
+const STATUS = { everyMs: 10_000 };
 
 /** The same counters, in the same order, as the strip under NiFi's own toolbar. */
 export function StatusStrip(): ReactElement {
-	const { data, error, isLoading, reload } = useResource('status', signal => api.status(signal), STATUS_EVERY_MS);
+	const { data, error, isLoading, updatedAt, reload } = useResource('status', signal => api.status(signal), STATUS);
 	const flow = data?.flow;
 	const cluster = data?.cluster;
 	const isMissingNodes = cluster !== undefined && cluster.connectedNodes < cluster.totalNodes;
@@ -27,9 +27,9 @@ export function StatusStrip(): ReactElement {
 				<Counter icon="disabled" label="Disabled" value={flow && count(flow.disabled)} tone="disabled" isZero={flow?.disabled === 0} />
 			</ul>
 			<div className="strip-refresh">
-				{error
-					? <span className="strip-error" title={error.message}><Icon name="invalid" size={14} />NiFi does not answer</span>
-					: <span className="muted">{data ? clockWithSeconds(data.at) : 'Connecting'}</span>}
+				{error && <span className="strip-error" title={error.message} role="status"><Icon name="critical" size={14} /><span>{error.message}</span></span>}
+				{updatedAt !== null && <span className="muted">{error && 'Numbers from '}{clockWithSeconds(updatedAt)}</span>}
+				{!data && !error && <span className="muted">Connecting</span>}
 				<button type="button" className="icon-button strip-button" onClick={reload} aria-label="Refresh the counters" title="Refresh">
 					<Icon name="refresh" size={15} className={isLoading && !data ? 'spin' : ''} />
 				</button>

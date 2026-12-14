@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { api } from '../api.js';
+import { useWorkspace } from '../app-context.js';
 import { CodeToCopy } from '../components/copy.js';
 import { Dialog } from '../components/dialog.js';
 import { Failure, Notice } from '../components/feedback.js';
@@ -26,6 +27,7 @@ const CAN_ASK = [
 ];
 
 export function ConnectPage(): ReactElement {
+	const { app } = useWorkspace();
 	const info = useResource('mcp-token', signal => api.mcpToken(signal));
 	const [token, setToken] = useState<string | null>(null);
 	const [question, setQuestion] = useState<'replace' | 'revoke' | null>(null);
@@ -41,6 +43,12 @@ export function ConnectPage(): ReactElement {
 		setQuestion(null);
 		info.reload();
 	});
+	const ask = (next: 'replace' | 'revoke'): void => {
+		create.clear();
+		revoke.clear();
+		setQuestion(next);
+	};
+	const problem = info.error ?? create.error ?? revoke.error;
 	const snippets = snippetsFor(location.origin, token ?? KEY_PLACEHOLDER);
 	const snippet = snippets.find(candidate => candidate.key === client) ?? snippets[0];
 	const isActive = info.data?.active ?? false;
@@ -51,7 +59,7 @@ export function ConnectPage(): ReactElement {
 				<h1>Connect AI</h1>
 				<p className="muted">Let Claude, or any client that speaks the Model Context Protocol (MCP), read your flow and ask to change it.</p>
 			</header>
-			<Failure error={info.error ?? create.error ?? revoke.error} />
+			{!question && <Failure error={problem} />}
 
 			<section className="panel">
 				<header className="panel-head">
@@ -73,8 +81,8 @@ export function ConnectPage(): ReactElement {
 					)}
 					<div className="button-row">
 						{!isActive && <button type="button" className="button primary" disabled={create.isRunning || !info.data} onClick={() => void create.run()}><Icon name="key" size={14} />Create key</button>}
-						{isActive && <button type="button" className="button" onClick={() => setQuestion('replace')}>Replace key</button>}
-						{isActive && <button type="button" className="button danger" onClick={() => setQuestion('revoke')}>Revoke</button>}
+						{isActive && <button type="button" className="button" onClick={() => ask('replace')}>Replace key</button>}
+						{isActive && <button type="button" className="button danger" onClick={() => ask('revoke')}>Revoke</button>}
 					</div>
 					<p className="muted">A key stops working when you revoke it, after 7 days without use, and when NiFi Analyzer restarts.</p>
 				</div>
@@ -104,7 +112,7 @@ export function ConnectPage(): ReactElement {
 							<p className="muted">
 								{info.data?.readOnly
 									? 'This server was started in read-only mode, so the client cannot ask for changes.'
-									: <>You approve each change in the client, or on the <a {...linkTo({ page: 'changes' })}>Changes</a> page. It cannot delete anything or empty a queue.</>}
+									: <>You approve each change {app.approval === 'web' ? 'on the' : 'in the client, or on the'} <a {...linkTo({ page: 'changes' })}>Changes</a> page. It cannot delete anything or empty a queue.</>}
 							</p>
 						</div>
 					</div>
@@ -122,6 +130,7 @@ export function ConnectPage(): ReactElement {
 					</>}
 				>
 					<p>Clients that use the current key are disconnected at once.</p>
+					<Failure error={problem} />
 				</Dialog>
 			)}
 		</div>

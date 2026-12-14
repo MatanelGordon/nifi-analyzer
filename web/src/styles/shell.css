@@ -16,6 +16,8 @@
 .nav-item[aria-current='page'] { background: var(--strip); }
 .nav-item[aria-current='page']::after { content: ''; position: absolute; inset: 0 0 auto; height: 3px; background: var(--accent); }
 .nav-item:focus-visible, .brand:focus-visible { outline-offset: -3px; }
+/* The usual colour of the focus ring is too close to the colour of the header. */
+.header :focus-visible { outline-color: var(--accent); }
 .nav-badge { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--critical); color: #fff; font-size: 12px; line-height: 20px; text-align: center; }
 :root[data-theme='dark'] .nav-badge { color: #1b1110; }
 .account { display: flex; align-items: center; gap: 6px; margin-left: auto; padding: 0 12px; min-width: 0; }
@@ -40,9 +42,9 @@
 .counter.disabled .icon { color: var(--disabled); }
 .counter.critical, .counter.critical .icon { color: var(--critical-ink); }
 .counter.zero { color: var(--ink-2); font-weight: 400; }
-.counter.zero .icon { opacity: 0.55; }
 .strip-refresh { display: flex; align-items: center; gap: 4px; padding: 0 4px 0 12px; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.strip-error { display: inline-flex; align-items: center; gap: 6px; color: var(--critical-ink); font-weight: 500; }
+.strip-error { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 34vw; margin-right: 8px; color: var(--critical-ink); font-weight: 500; }
+.strip-error > span { overflow: hidden; text-overflow: ellipsis; }
 .strip-button { width: 30px; height: 30px; }
 
 .search { position: relative; display: flex; align-items: center; width: 250px; height: 100%; background: var(--surface); border-left: 1px solid var(--border-strong); }
@@ -62,12 +64,12 @@
 .search-hit-place { max-width: 45%; color: var(--ink-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* --- A change that waits for approval ------------------------------------------------- */
-.waiting {
+.waiting-banner {
 	z-index: 4; display: flex; align-items: center; gap: 12px; padding: 8px 20px;
 	background: var(--warning-wash); border-bottom: 1px solid var(--warning-line); font-size: 13px;
 }
-.waiting > .icon { color: var(--warning-ink); }
-.waiting p { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.waiting-banner > .icon { color: var(--warning-ink); }
+.waiting-banner p { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
 /* --- Sign in ------------------------------------------------------------------------------ */
 .sign-in {

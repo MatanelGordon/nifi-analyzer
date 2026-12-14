@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, type RefObject } from 'react';
 import type { Resource } from './hooks/use-resource.js';
 import type { AnalysisInfo, AppInfo, ChangeRequest, SessionInfo } from './types.js';
 
@@ -8,6 +8,8 @@ export interface Workspace {
 	readonly session: SessionInfo;
 	readonly analyses: Resource<AnalysisInfo[]>;
 	readonly changes: Resource<ChangeRequest[]>;
+	/** What was typed on the Query page. It outlives the page, because it can be a lot of work. */
+	readonly queryDraft: RefObject<string>;
 	readonly signOut: () => void;
 }
 

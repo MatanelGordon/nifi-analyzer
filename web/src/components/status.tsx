@@ -15,11 +15,19 @@ export function toRunStatus(text: string): RunStatus {
 	return text in STATUS_ICONS ? text as RunStatus : 'Unknown';
 }
 
+/** Different shapes, so that nobody has to tell them apart by colour. */
 const SEVERITY: Readonly<Record<Severity, { readonly icon: IconName; readonly text: string; readonly tone: string }>> = {
-	critical: { icon: 'invalid', text: 'Critical', tone: 'critical' },
+	critical: { icon: 'critical', text: 'Critical', tone: 'critical' },
 	warning: { icon: 'invalid', text: 'Warning', tone: 'warning' },
 	info: { icon: 'info', text: 'Good to know', tone: 'info' },
 };
+
+export function SeverityIcon({ severity, size = 13 }: { readonly severity: Severity; readonly size?: number }): ReactElement {
+	const { icon, text } = SEVERITY[severity];
+	return <Icon name={icon} size={size} label={text} />;
+}
+
+export const severityText = (severity: Severity): string => SEVERITY[severity].text.toLowerCase();
 
 export function SeverityLabel({ severity }: { readonly severity: Severity }): ReactElement {
 	const { icon, text, tone } = SEVERITY[severity];

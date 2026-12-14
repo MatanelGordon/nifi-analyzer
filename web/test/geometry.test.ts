@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boundsOf, centerOf, edgeToward, fitView, MAX_SCALE, MIN_SCALE, pathOf, routeOf, routesOf, zoomAt, type Box } from '../src/canvas/geometry.js';
+import { boundsOf, centerOf, centerView, edgeToward, fitView, isInView, MAX_SCALE, MIN_SCALE, pathOf, routeOf, routesOf, zoomAt, type Box } from '../src/canvas/geometry.js';
 import type { Connection, Point } from '../src/types.js';
 
 const box = (x: number, y: number, width = 100, height = 50): Box => ({ x, y, width, height });
@@ -55,10 +55,34 @@ describe('the view', () => {
 	it('shows everything, in the part that side panels leave free', () => {
 		const screen = { width: 1000, height: 600 };
 		const all = box(0, 0, 4000, 1000);
-		const view = fitView(all, screen, { left: 200, right: 0 });
+		const view = fitView(all, screen, { left: 200, right: 0, bottom: 0 });
 		expect(view.x).toBeGreaterThanOrEqual(200);
 		expect(view.x + all.width * view.scale).toBeLessThanOrEqual(1000);
 		expect(view.y + all.height * view.scale).toBeLessThanOrEqual(600);
+	});
+
+	it('shows everything of a flow with hundreds of components', () => {
+		const all = box(0, 0, 16_000, 7000);
+		const view = fitView(all, { width: 1440, height: 780 }, { left: 272, right: 0, bottom: 0 });
+		expect(view.x).toBeGreaterThanOrEqual(272);
+		expect(view.x + all.width * view.scale).toBeLessThanOrEqual(1440);
+	});
+
+	it('knows what is on the screen and not behind a panel', () => {
+		const [view, screen] = [{ x: -100, y: 0, scale: 0.5 }, { width: 1000, height: 600 }];
+		const isVisible = (x: number, y: number) => isInView({ x, y }, view, screen, { left: 200, right: 300, bottom: 0 });
+		expect([isVisible(800, 600), isVisible(500, 600), isVisible(1700, 600), isVisible(800, 1300), isVisible(800, -10)]).toEqual([true, false, false, false, false]);
+	});
+
+	it('leaves room for a panel that comes from below', () => {
+		const screen = { width: 1000, height: 600 };
+		const covered = { left: 200, right: 0, bottom: 360 };
+		const view = fitView(box(0, 0, 4000, 1000), screen, covered);
+		expect(view.y + 1000 * view.scale).toBeLessThanOrEqual(240);
+		const center = centerView({ x: 50, y: 50 }, 1, screen, covered);
+		expect([center.x + 50, center.y + 50]).toEqual([600, 120]);
+		expect(isInView({ x: 50, y: 50 }, center, screen, covered)).toBe(true);
+		expect(isInView({ x: 50, y: 300 }, center, screen, covered)).toBe(false);
 	});
 
 	it('is never larger than real size', () => expect(fitView(box(0, 0, 10, 10), { width: 1000, height: 600 }).scale).toBe(1));

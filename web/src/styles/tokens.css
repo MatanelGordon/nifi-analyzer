@@ -16,17 +16,18 @@
 
 	--ink: #262626;
 	--ink-2: #4f6975;
-	--icon: #728e9b;
+	--icon: #6a8592;
 	--value: #775351;
 	--accent: #004849;
 	--on-accent: #ffffff;
 	--accent-hover: #0b6061;
 	--focus: #00848a;
 
-	--running: #7dc7a0;
-	--stopped: #d18686;
-	--invalid: #cf9f5d;
-	--disabled: #8fa4ae;
+	/* A shade darker than in NiFi: at least 3:1 on cards and on the strip, because the icon alone shows the state. */
+	--running: #3f9168;
+	--stopped: #bd5f5f;
+	--invalid: #a87428;
+	--disabled: #6a828e;
 	--transmitting: #44a3cf;
 	--connection: #3b4a51;
 

@@ -52,7 +52,7 @@ export const ConnectionLabels = memo(function ConnectionLabels({ connections, bo
 				const name = c.name || c.relationships.join(', ');
 				return (
 					<button
-						key={c.id} type="button"
+						key={c.id} type="button" data-id={c.id}
 						className={`queue ${queueLevel(c.percentUsed)} ${c.id === selected ? 'selected' : ''} ${highlighted.has(c.id) ? 'highlighted' : ''}`}
 						style={{ transform: `translate(${route.label.x}px, ${route.label.y}px) translate(-50%, -50%)` }}
 						aria-label={`Connection from ${c.source.name} to ${c.destination.name}, ${c.queuedCount} queued`} aria-pressed={c.id === selected}

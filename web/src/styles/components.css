@@ -39,7 +39,7 @@
 	border: 1px solid var(--border-strong); border-radius: 2px;
 	background: var(--surface); color: var(--ink);
 }
-.input::placeholder { color: var(--ink-2); opacity: 0.85; }
+.input::placeholder { color: var(--ink-2); opacity: 1; }
 .input:hover { border-color: var(--icon); }
 .input:focus-visible { outline-offset: -1px; border-color: var(--focus); }
 .checkbox { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
@@ -125,6 +125,7 @@
 .dialog::backdrop { background: rgb(20 36 42 / 0.45); }
 .dialog-head { display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 18px; background: var(--header); }
 .dialog-head h2 { margin-right: auto; }
+.dialog-head :focus-visible { outline-color: var(--accent); }
 .dialog-body { display: grid; gap: 14px; padding: 18px; }
 .dialog-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--border); background: var(--surface-2); }
 

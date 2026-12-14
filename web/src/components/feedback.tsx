@@ -2,7 +2,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { Icon, type IconName } from '../icons.js';
 
 type Tone = 'info' | 'error' | 'warning' | 'good';
-const TONE_ICONS: Readonly<Record<Tone, IconName>> = { info: 'info', error: 'invalid', warning: 'invalid', good: 'check' };
+const TONE_ICONS: Readonly<Record<Tone, IconName>> = { info: 'info', error: 'critical', warning: 'invalid', good: 'check' };
 
 interface NoticeProps { readonly tone?: Tone; readonly children: ReactNode; readonly action?: ReactNode }
 

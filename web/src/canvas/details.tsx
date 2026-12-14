@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react';
+import { useEffect, useRef, type ReactElement, type ReactNode } from 'react';
 import { api } from '../api.js';
 import { useWorkspace } from '../app-context.js';
 import { HistoryCharts } from '../charts/HistoryCharts.js';
@@ -10,19 +10,21 @@ import { Icon, type IconName } from '../icons.js';
 import { nifiLink } from '../nifi-link.js';
 import type { Bulletin, Connection, Finding, GroupFlow, Port, ProcessGroup, Processor, RunStatus } from '../types.js';
 import type { Insights } from './insights.js';
+import { linkTarget } from './place.js';
+import { versionState } from './version.js';
 
 interface DetailsProps {
 	readonly flow: GroupFlow;
 	readonly selected: string;
 	readonly insights: Insights;
-	readonly onSelect: (id: string | null) => void;
+	readonly onSelect: (id: string) => void;
+	readonly onClose: () => void;
 	readonly onOpen: (groupId: string) => void;
 }
 
 /** Everything about the selected component. Read only: changes go through NiFi or an approved request. */
-export function Details({ flow, selected, insights, onSelect, onOpen }: DetailsProps): ReactElement | null {
+export function Details({ flow, selected, insights, onSelect, onClose: close, onOpen }: DetailsProps): ReactElement | null {
 	const { session } = useWorkspace();
-	const close = (): void => onSelect(null);
 	const shared = { flow, insights, onSelect, close };
 
 	const processor = flow.processors.find(candidate => candidate.id === selected);
@@ -47,7 +49,7 @@ export function Details({ flow, selected, insights, onSelect, onOpen }: DetailsP
 interface Shared {
 	readonly flow: GroupFlow;
 	readonly insights: Insights;
-	readonly onSelect: (id: string | null) => void;
+	readonly onSelect: (id: string) => void;
 	readonly close: () => void;
 }
 
@@ -133,16 +135,19 @@ function GroupDetails({ group: g, flow, insights, close, onOpen }: Shared & { re
 			<button type="button" className="button primary" onClick={() => onOpen(g.id)}>Open this group</button>
 			<Findings findings={insights.byGroup.get(g.id)} isNamed />
 			<Bulletins bulletins={g.bulletins} />
-			<Section title="Components">
-				<Facts facts={[['Running', count(g.running)], ['Stopped', count(g.stopped)], ['Invalid', count(g.invalid)], ['Disabled', count(g.disabled)]]} />
+			<Section title="Now">
+				<Facts facts={[
+					['Running', count(g.running)], ['Stopped', count(g.stopped)], ['Invalid', count(g.invalid)], ['Disabled', count(g.disabled)],
+					['Queued', `${count(g.queuedCount)} (${bytes(g.queuedBytes)})`],
+				]} />
 			</Section>
 			<Section title="Last 5 minutes">
 				<Facts facts={[
-					['Queued', `${count(g.queuedCount)} (${bytes(g.queuedBytes)})`], ['In', `${count(t.inCount)} (${bytes(t.inBytes)})`],
+					['In', `${count(t.inCount)} (${bytes(t.inBytes)})`],
 					['Out', `${count(t.outCount)} (${bytes(t.outBytes)})`], ['Read / Written', `${bytes(t.readBytes)} / ${bytes(t.writtenBytes)}`],
 				]} />
 			</Section>
-			{g.version && <Section title="Version"><Facts facts={[['Flow', g.version.flowName], ['Version', g.version.version], ['State', g.version.state.toLowerCase().replaceAll('_', ' ')]]} /></Section>}
+			{g.version && <Section title="Version"><Facts facts={[['Flow', g.version.flowName], ['Version', g.version.version], ['State', versionState(g.version).text]]} /></Section>}
 			{g.comments && <Section title="Comments"><p>{g.comments}</p></Section>}
 		</Drawer>
 	);
@@ -179,8 +184,16 @@ interface DrawerProps {
 }
 
 function Drawer({ icon, name, type, id, status, link, onClose, children }: DrawerProps): ReactElement {
+	const ref = useRef<HTMLElement>(null);
+	// Whoever chose the component with the keyboard goes on reading here. So does whoever followed
+	// a link inside the drawer, because that link has just disappeared and took the focus along.
+	useEffect(() => {
+		const focused = document.activeElement;
+		const isLost = (focused === null || focused === document.body) && navigator.userActivation?.hasBeenActive;
+		if (isLost || focused?.matches('.canvas [data-id]:focus-visible')) ref.current?.focus({ preventScroll: true });
+	}, [id]);
 	return (
-		<aside className="drawer" aria-label={`Details of ${name}`}>
+		<aside ref={ref} className="drawer" tabIndex={-1} aria-label={`Details of ${name}`}>
 			<header className="drawer-head">
 				<Icon name={icon} size={26} />
 				<div>
@@ -264,8 +277,10 @@ function Neighbours({ flow, id, onSelect }: { readonly flow: GroupFlow; readonly
 
 interface ComponentLinkProps { readonly flow: GroupFlow; readonly id: string; readonly groupId: string; readonly name: string; readonly onSelect: (id: string) => void }
 
-/** A port inside a group is not on this canvas, so the link goes to the group. */
+/** A port inside a group, also a remote one, is not on this canvas, so the link goes to the group. */
 function ComponentLink({ flow, id, groupId, name, onSelect }: ComponentLinkProps): ReactElement {
-	const group = groupId === flow.id ? undefined : flow.groups.find(candidate => candidate.id === groupId);
-	return <button type="button" className="link-button" onClick={() => onSelect(group?.id ?? id)}>{group ? `${group.name} / ${name}` : name}</button>;
+	const group = [...flow.groups, ...flow.remoteGroups].find(candidate => candidate.id === groupId);
+	const text = group ? `${group.name} / ${name}` : name;
+	const target = linkTarget(flow, { id, groupId });
+	return target === null ? <span>{text}</span> : <button type="button" className="link-button" onClick={() => onSelect(target)}>{text}</button>;
 }

@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactElement } from 'react';
+import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import { api } from '../api.js';
 import { Failure, Notice } from '../components/feedback.js';
 import { useAction } from '../hooks/use-action.js';
@@ -21,6 +21,9 @@ export function SignInPage({ app, notice, theme, onToggleTheme, onSignedIn }: Si
 	const [username, setUsername] = useState(lastUsername);
 	const [password, setPassword] = useState('');
 	const [verifyTls, setVerifyTls] = useState(app.verifyTlsByDefault);
+	useEffect(() => {
+		document.title = 'Sign in · NiFi Analyzer';
+	}, []);
 
 	const signIn = useAction(async () => {
 		const session = await api.signIn({ url, username, password, verifyTls });
@@ -67,7 +70,9 @@ export function SignInPage({ app, notice, theme, onToggleTheme, onSignedIn }: Si
 				</div>
 				<label className="checkbox">
 					<input type="checkbox" checked={verifyTls} onChange={event => setVerifyTls(event.target.checked)} />
-					<span>Check the server’s certificate<br /><span className="muted">Most internal NiFi servers sign their own, so this is off unless you need it.</span></span>
+					<span>Check the server’s certificate<br /><span className="muted">{app.verifyTlsByDefault
+						? 'Switch it off only if NiFi uses a certificate that it signed itself.'
+						: 'Most NiFi servers inside a company sign their own, so this is off unless you need it.'}</span></span>
 				</label>
 				<button type="submit" className="button primary sign-in-submit" disabled={signIn.isRunning}>
 					{signIn.isRunning ? <><Icon name="validating" size={14} className="spin" />Signing in</> : 'Sign in'}

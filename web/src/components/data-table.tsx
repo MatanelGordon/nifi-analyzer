@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactElement, type ReactNode } from 'react';
+import { count } from '../format.js';
 import { Icon } from '../icons.js';
 
 export interface Column<T> {
@@ -71,7 +72,7 @@ export function DataTable<T>({ label, rows, columns, rowKey, initialSort }: Data
 					<button type="button" className="button small" onClick={() => setShown(current => current + PAGE)}>
 						Show {Math.min(PAGE, sorted.length - shown)} more
 					</button>
-					<span className="muted">{shown} of {sorted.length}</span>
+					<span className="muted">{count(shown)} of {count(sorted.length)}</span>
 				</div>
 			)}
 		</>

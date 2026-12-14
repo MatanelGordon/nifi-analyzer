@@ -5,6 +5,7 @@ const FILL = {
 	running: 'M7 4.5v15l12.5-7.5z',
 	stopped: 'M5.5 5.5h13v13h-13z',
 	invalid: 'M12 3 1.8 20.5h20.4zM11 9.5h2v5.5h-2zm0 7h2v2h-2z',
+	critical: 'M8 2h8l6 6v8l-6 6H8l-6-6V8zm3 4.5v7h2v-7zm0 9v2.2h2v-2.200z',
 	disabled: 'M13.6 2 6.3 11.2l2.8 2.8H11l-1 3.6 2.9-.2 5.3-6.9h-5.1zM3.3 2.6 2 3.9l18.1 18.1 1.3-1.3z',
 	threads: 'M3 3h5v5H3zm6.500 0h5v5h-5zM16 3h5v5h-5zM3 9.500h5v5H3zm6.500 0h5v5h-5zM16 9.500h5v5h-5zM3 16h5v5H3zm6.500 0h5v5h-5zM16 16h5v5h-5z',
 	queue: 'M3 4h18v3H3zm0 4.700h18v3H3zm0 4.700h18v3H3zm0 4.700h18v3H3z',
@@ -46,6 +47,7 @@ const LINE = {
 	trash: 'M4 7h16M9 7V4h6v3m-8.500 0 1 13h9l1-13M10 11v5.500m4-5.500v5.500',
 	clock: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zm0 4v5.500l3.500 2',
 	arrowUp: 'M12 20V5m-6 6 6-6 6 6',
+	modified: 'M12 4v16M5 8l14 8M19 8 5 16',
 	locate: 'M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0-5v3m0 14v3M2 12h3m14 0h3',
 } as const;
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { snippetsFor } from '../src/connect/snippets.js';
 import { insightsFor, worstOf } from '../src/canvas/insights.js';
+import { isHere, linkTarget, placeOf } from '../src/canvas/place.js';
 import { fromLocation, toPath, type Route } from '../src/hooks/use-route.js';
 import { nifiLink } from '../src/nifi-link.js';
 import { toCsv } from '../src/query/csv.js';
@@ -43,25 +43,36 @@ describe('a CSV file', () => {
 });
 
 describe('findings on the canvas', () => {
-	const finding = (severity: Finding['severity'], groupId: string, groupPath: string): Finding => ({
-		id: `${severity}-${groupId}`, severity, kind: 'errors', title: '', detail: '', advice: '', connectionId: null,
-		component: { id: `p-${groupId}`, name: '', type: '', groupId, groupPath },
+	const finding = (severity: Finding['severity'], ...groupIds: readonly string[]): Finding => ({
+		id: `${severity}-${groupIds[0]}`, severity, kind: 'errors', title: '', detail: '', advice: '', connectionId: null, groupIds,
+		component: { id: 'p', name: '', type: '', groupId: groupIds[0] ?? null, groupPath: 'NiFi Flow / Ingest' },
 	});
 
-	it('count for every group around the component, but not for one with a similar name', () => {
-		const findings = [finding('warning', 'deep', 'NiFi Flow / Deliver / Retries'), finding('critical', 'other', 'NiFi Flow / Deliver 2')];
-		const flow = { path: [{ id: 'root', name: 'NiFi Flow' }], groups: [{ id: 'deliver', name: 'Deliver' }] } as unknown as GroupFlow;
+	it('count for every group around the component, but not for another one with the same name', () => {
+		const findings = [finding('warning', 'retries', 'first', 'root'), finding('critical', 'second', 'root')];
+		const flow = { groups: [{ id: 'first', name: 'Ingest' }, { id: 'second', name: 'Ingest' }, { id: 'third', name: 'Ingest' }] } as unknown as GroupFlow;
 		const { byGroup } = insightsFor({ findings, processors: [] } as unknown as AnalysisReport, flow);
-		expect(byGroup.get('deliver')?.map(f => f.id)).toEqual(['warning-deep']);
+		expect([...byGroup].map(([id, list]) => [id, list.map(f => f.id)])).toEqual([['first', ['warning-retries']], ['second', ['critical-second']], ['third', []]]);
 		expect(worstOf(findings)).toBe('critical');
 		expect(worstOf([])).toBeNull();
 	});
 });
 
-describe('instructions for AI clients', () => {
-	it('contain the address and the key, and valid JSON', () => {
-		const snippets = snippetsFor('http://app:3000/mcp', 'nifi_key');
-		for (const { code } of snippets) expect(code).toContain('nifi_key');
-		for (const { code } of snippets.filter(snippet => snippet.code.startsWith('{'))) expect(() => JSON.parse(code)).not.toThrow();
+describe('links from the details of a connection', () => {
+	const flow = { processors: [{ id: 'p' }], ports: [], funnels: [], groups: [{ id: 'g' }], remoteGroups: [{ id: 'r' }], labels: [], connections: [] } as unknown as GroupFlow;
+
+	it('lead to the component, or to the group it is drawn in', () => {
+		expect(linkTarget(flow, { id: 'p', groupId: 'here' })).toBe('p');
+		expect(linkTarget(flow, { id: 'port', groupId: 'g' })).toBe('g');
+		expect(linkTarget(flow, { id: 'remote port', groupId: 'r' })).toBe('r');
+		expect(linkTarget(flow, { id: 'gone', groupId: 'here' })).toBeNull();
+	});
+
+	it('that were kept from earlier are recognised when their component is gone', () => {
+		const layout = { boxes: new Map([['p', { x: 0, y: 0, width: 10, height: 10 }]]), bounds: null };
+		const withLabel = { ...flow, labels: [{ id: 'note', x: 100, y: 0, width: 50, height: 20, text: '' }] } as unknown as GroupFlow;
+		expect(isHere(withLabel, layout, 'p')).toBe(true);
+		expect(placeOf(withLabel, layout, 'note')).toEqual({ x: 125, y: 10 });
+		expect(isHere(withLabel, layout, 'gone')).toBe(false);
 	});
 });

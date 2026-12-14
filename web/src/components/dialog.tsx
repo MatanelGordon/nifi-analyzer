@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactElement, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactElement, type ReactNode } from 'react';
 import { Icon } from '../icons.js';
 
 interface DialogProps { readonly title: string; readonly onClose: () => void; readonly children: ReactNode; readonly footer?: ReactNode }
@@ -7,7 +7,8 @@ interface DialogProps { readonly title: string; readonly onClose: () => void; re
 export function Dialog({ title, onClose, children, footer }: DialogProps): ReactElement {
 	const ref = useRef<HTMLDialogElement>(null);
 	const titleId = useId();
-	useEffect(() => {
+	// Closed while it is still on the page, or the browser cannot give the focus back to the button that opened it.
+	useLayoutEffect(() => {
 		const dialog = ref.current;
 		dialog?.showModal();
 		return () => dialog?.close();

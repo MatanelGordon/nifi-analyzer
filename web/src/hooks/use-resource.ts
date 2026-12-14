@@ -1,60 +1,79 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { reuse } from './reuse.js';
 
 export interface Resource<T> {
 	/** The last answer. It stays while a newer one loads, so the page does not jump. */
 	readonly data: T | null;
+	/** When `data` arrived, to tell how old it is after an error. */
+	readonly updatedAt: number | null;
 	readonly error: Error | null;
 	readonly isLoading: boolean;
 	readonly reload: () => void;
 }
 
-interface State<T> { readonly key: string | null; readonly data: T | null; readonly error: Error | null; readonly isLoading: boolean }
+interface State<T> extends Omit<Resource<T>, 'reload'> { readonly key: string | null }
+
+export interface Refresh {
+	readonly everyMs: number;
+	/** Without it a hidden tab does not ask. */
+	readonly everyMsWhenHidden?: number;
+}
+
+const startOf = <T>(key: string | null): State<T> => ({ key, data: null, updatedAt: null, error: null, isLoading: key !== null });
 
 /**
- * Loads something and, with `everyMs`, keeps it fresh. A change of `key` starts over; `null` loads
- * nothing. The next request waits for the previous one, and a hidden tab does not poll.
+ * Loads something and, with `refresh`, keeps it fresh. A change of `key` starts over; `null` loads
+ * nothing. The next request waits for the previous one.
  */
-export function useResource<T>(key: string | null, load: (signal: AbortSignal) => Promise<T>, everyMs?: number): Resource<T> {
-	const [state, setState] = useState<State<T>>({ key, data: null, error: null, isLoading: key !== null });
+export function useResource<T>(key: string | null, load: (signal: AbortSignal) => Promise<T>, refresh?: Refresh): Resource<T> {
+	const [state, setState] = useState<State<T>>(startOf(key));
 	const [round, setRound] = useState(0);
 	const loadLatest = useRef(load);
 	useEffect(() => {
 		loadLatest.current = load;
 	});
+	const { everyMs, everyMsWhenHidden } = refresh ?? {};
 
 	useEffect(() => {
 		if (key === null) {
-			setState({ key, data: null, error: null, isLoading: false });
+			setState(startOf<T>(key));
 			return;
 		}
 		const controller = new AbortController();
+		const { signal } = controller;
 		let timer: ReturnType<typeof setTimeout> | undefined;
+		let isBetweenRounds = false;
 
 		const run = async (): Promise<void> => {
-			setState(previous => (previous.key === key ? { ...previous, isLoading: true } : { key, data: null, error: null, isLoading: true }));
+			isBetweenRounds = false;
+			clearTimeout(timer);
+			setState(previous => (previous.key === key ? { ...previous, isLoading: true } : startOf(key)));
 			try {
-				const data = await loadLatest.current(controller.signal);
-				if (!controller.signal.aborted) setState({ key, data, error: null, isLoading: false });
+				const data = await loadLatest.current(signal);
+				if (!signal.aborted) setState(previous => ({ key, data: reuse(previous.data, data), updatedAt: Date.now(), error: null, isLoading: false }));
 			} catch (error) {
-				if (controller.signal.aborted) return;
+				if (signal.aborted) return;
 				const failure = error instanceof Error ? error : new Error(String(error));
 				setState(previous => ({ ...previous, error: failure, isLoading: false }));
 			}
-			if (everyMs !== undefined && !controller.signal.aborted) timer = setTimeout(next, everyMs);
+			if (everyMs === undefined || signal.aborted) return;
+			isBetweenRounds = true;
+			timer = setTimeout(() => {
+				if (!document.hidden || everyMsWhenHidden !== undefined) void run();
+			}, document.hidden ? everyMsWhenHidden ?? everyMs : everyMs);
 		};
-		const next = (): void => {
-			if (!document.hidden) return void run();
-			document.addEventListener('visibilitychange', () => void run(), { once: true, signal: controller.signal });
-		};
+		// Coming back to the tab should not show numbers from an hour ago.
+		document.addEventListener('visibilitychange', () => {
+			if (!document.hidden && isBetweenRounds) void run();
+		}, { signal });
 
 		void run();
 		return () => {
 			controller.abort();
 			clearTimeout(timer);
 		};
-	}, [key, everyMs, round]);
+	}, [key, everyMs, everyMsWhenHidden, round]);
 
 	const reload = useCallback(() => setRound(current => current + 1), []);
-	const isCurrent = state.key === key;
-	return { data: isCurrent ? state.data : null, error: isCurrent ? state.error : null, isLoading: isCurrent ? state.isLoading : key !== null, reload };
+	return { ...(state.key === key ? state : startOf<T>(key)), reload };
 }

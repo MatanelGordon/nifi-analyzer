@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { memo, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { api } from '../api.js';
 import { latestCompleted, useWorkspace } from '../app-context.js';
 import { CopyButton } from '../components/copy.js';
@@ -15,6 +15,11 @@ export function QueryPage({ analysisId }: { readonly analysisId: string | null }
 	const { analyses } = useWorkspace();
 	const completed = analyses.data?.filter(a => a.state === 'completed').toSorted((a, b) => b.createdAt - a.createdAt) ?? [];
 	const analysis = analysisId ? completed.find(a => a.id === analysisId) : latestCompleted(analyses.data);
+	// From here on the page stays with this analysis, also when a newer one finishes.
+	const chosenId = analysis?.id;
+	useEffect(() => {
+		if (analysisId === null && chosenId) navigate({ page: 'query', analysisId: chosenId }, { replace: true });
+	}, [analysisId, chosenId]);
 	if (!analyses.data) return analyses.error ? <div className="centered"><Failure error={analyses.error} onRetry={analyses.reload} /></div> : <Loading />;
 	if (!analysis) {
 		return (
@@ -30,16 +35,21 @@ export function QueryPage({ analysisId }: { readonly analysisId: string | null }
 }
 
 const EDITOR_LINES = { min: 8, max: 20 };
-const FIRST_QUERY = 'SELECT name, type, status\nFROM processors_info\nORDER BY name\nLIMIT 50;';
 
 function Workbench({ analysis, choices }: { readonly analysis: AnalysisInfo; readonly choices: readonly AnalysisInfo[] }): ReactElement {
 	const help = useResource(`help:${analysis.id}`, signal => api.queryHelp(analysis.id, signal));
-	const [sql, setSql] = useState(FIRST_QUERY);
+	const { queryDraft } = useWorkspace();
+	const [sql, setSql] = useState(() => queryDraft.current);
+	useEffect(() => {
+		queryDraft.current = sql;
+	}, [queryDraft, sql]);
 	const [result, setResult] = useState<SqlResult | null>(null);
 	const editor = useRef<HTMLTextAreaElement>(null);
 	const query = useAction(async (text: string) => setResult(await api.query(analysis.id, text)));
 
 	const runExample = (example: ExampleQuery): void => {
+		// The text in the editor has to be the one whose result appears below it.
+		if (query.isRunning) return;
 		setSql(example.sql);
 		void query.run(example.sql);
 	};
@@ -55,7 +65,7 @@ function Workbench({ analysis, choices }: { readonly analysis: AnalysisInfo; rea
 	const onKeyDown = (event: KeyboardEvent): void => {
 		if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
 		event.preventDefault();
-		void query.run(sql);
+		if (sql.trim()) void query.run(sql);
 	};
 
 	return (
@@ -74,7 +84,7 @@ function Workbench({ analysis, choices }: { readonly analysis: AnalysisInfo; rea
 						<h3 className="side-title">Examples</h3>
 						<ul className="examples">
 							{help.data.examples.map(example => (
-								<li key={example.title}><button type="button" onClick={() => runExample(example)}><strong>{example.title}</strong><span className="muted">{example.description}</span></button></li>
+								<li key={example.title}><button type="button" aria-disabled={query.isRunning} onClick={() => runExample(example)}><strong>{example.title}</strong><span className="muted">{example.description}</span></button></li>
 							))}
 						</ul>
 						<h3 className="side-title">Tables</h3>
@@ -127,7 +137,8 @@ function TableItem({ table, onInsert }: { readonly table: TableInfo; readonly on
 	);
 }
 
-function ResultTable({ result }: { readonly result: SqlResult }): ReactElement {
+/** Up to a thousand rows, which must not be drawn again for every key typed above them. */
+const ResultTable = memo(function ResultTable({ result }: { readonly result: SqlResult }): ReactElement {
 	if (result.rows.length === 0) return <Empty icon="query" title="No rows"><p>The query ran, and nothing matched.</p></Empty>;
 	const isNumber = result.columns.map((_, index) => result.rows.some(row => row[index] !== null) && result.rows.every(row => row[index] === null || typeof row[index] === 'number'));
 	return (
@@ -145,4 +156,4 @@ function ResultTable({ result }: { readonly result: SqlResult }): ReactElement {
 			</table>
 		</div>
 	);
-}
+});

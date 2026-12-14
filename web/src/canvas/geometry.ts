@@ -18,7 +18,8 @@ export interface Box extends Point { readonly width: number; readonly height: nu
 export interface View extends Point { readonly scale: number }
 export interface Size { readonly width: number; readonly height: number }
 
-export const MIN_SCALE = 0.12;
+/** Small enough to show a flow of thousands of components at once. */
+export const MIN_SCALE = 0.02;
 export const MAX_SCALE = 2.5;
 export const clampScale = (scale: number): number => Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
 
@@ -119,18 +120,29 @@ export const pathOf = (points: readonly Point[]): string =>
 
 const round = (value: number): number => Math.round(value * 10) / 10;
 
-/** Shows the whole box, but never larger than real size. `covered` is hidden behind side panels. */
-export function fitView(box: Box, screen: Size, covered = { left: 0, right: 0 }): View {
+/** How much of the screen the panels hide, from each side. */
+export interface Covered { readonly left: number; readonly right: number; readonly bottom: number }
+const NOT_COVERED: Covered = { left: 0, right: 0, bottom: 0 };
+
+/** Shows the whole box, but never larger than real size. */
+export function fitView(box: Box, screen: Size, covered = NOT_COVERED): View {
 	const width = Math.max(1, screen.width - covered.left - covered.right);
+	const height = Math.max(1, screen.height - covered.bottom);
 	const scale = clampScale(Math.min(
-		1, (width - 2 * FIT_PADDING) / Math.max(1, box.width), (screen.height - 2 * FIT_PADDING) / Math.max(1, box.height)
+		1, (width - 2 * FIT_PADDING) / Math.max(1, box.width), (height - 2 * FIT_PADDING) / Math.max(1, box.height)
 	));
 	return centerView(centerOf(box), scale, screen, covered);
 }
 
-export function centerView(point: Point, scale: number, screen: Size, covered = { left: 0, right: 0 }): View {
+export function centerView(point: Point, scale: number, screen: Size, covered = NOT_COVERED): View {
 	const middle = covered.left + (screen.width - covered.left - covered.right) / 2;
-	return { scale, x: middle - point.x * scale, y: screen.height / 2 - point.y * scale };
+	return { scale, x: middle - point.x * scale, y: (screen.height - covered.bottom) / 2 - point.y * scale };
+}
+
+/** Whether a spot of the canvas is on the screen and not hidden behind a panel. */
+export function isInView({ x, y }: Point, view: View, screen: Size, covered = NOT_COVERED): boolean {
+	const [left, top] = [view.x + x * view.scale, view.y + y * view.scale];
+	return left >= covered.left && left <= screen.width - covered.right && top >= 0 && top <= screen.height - covered.bottom;
 }
 
 /** Zooms while the given screen position keeps showing the same spot. */

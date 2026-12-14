@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from 'react';
-import { centerView, fitView, zoomAt, type Box, type Size, type View } from './geometry.js';
+import { centerView, fitView, zoomAt, type Box, type Covered, type Size, type View } from './geometry.js';
 import type { Point } from '../types.js';
 
 const DRAG_THRESHOLD_PX = 4;
@@ -14,8 +14,9 @@ export interface Viewport {
 	/** True while the view moves on its own, as opposed to following the pointer. */
 	readonly isGliding: boolean;
 	readonly zoom: (factor: number) => void;
-	readonly fit: (box: Box, covered?: { left: number; right: number }) => void;
-	readonly centerOn: (point: Point, scale?: number, covered?: { left: number; right: number }) => void;
+	readonly pan: (dx: number, dy: number) => void;
+	readonly fit: (box: Box, covered?: Covered) => void;
+	readonly centerOn: (point: Point, scale?: number, covered?: Covered) => void;
 	readonly handlers: {
 		readonly onPointerDown: (event: PointerEvent<HTMLDivElement>) => void;
 		readonly onPointerMove: (event: PointerEvent<HTMLDivElement>) => void;
@@ -69,13 +70,14 @@ export function useViewport(): Viewport {
 		const { width, height } = sizeNow();
 		glide(current => zoomAt(current, factor, { x: width / 2, y: height / 2 }));
 	}, [glide]);
+	const pan = useCallback((dx: number, dy: number) => glide(current => ({ ...current, x: current.x + dx, y: current.y + dy })), [glide]);
 	const fit = useCallback<Viewport['fit']>((box, covered) => glide(() => fitView(box, sizeNow(), covered)), [glide]);
 	const centerOn = useCallback<Viewport['centerOn']>(
 		(point, scale, covered) => glide(current => centerView(point, scale ?? current.scale, sizeNow(), covered)), [glide]
 	);
 
 	return {
-		ref, view, screen, isGliding, zoom, fit, centerOn,
+		ref, view, screen, isGliding, zoom, pan, fit, centerOn,
 		handlers: {
 			onPointerDown: event => {
 				if (event.button !== 0) return;
@@ -85,6 +87,8 @@ export function useViewport(): Viewport {
 			onPointerMove: event => {
 				const current = drag.current;
 				if (!current || current.pointerId !== event.pointerId) return;
+				// The button was let go over a panel, which the canvas does not hear about.
+				if (event.buttons === 0) return void (drag.current = null);
 				const [dx, dy] = [event.clientX - current.start.x, event.clientY - current.start.y];
 				if (!current.isMoving) {
 					if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
