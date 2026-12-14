@@ -52,15 +52,16 @@ pnpm start
 
 ## Settings
 
-All are environment variables, and all are optional.
+All are environment variables, and all are optional. With Docker Compose, put them into a file called `.env` next to `docker-compose.yml`.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PORT`, `HOST` | `3000`, `0.0.0.0` | Where the app listens |
+| `NIFI_ANALYZER_PORT` | `3000` | With Docker Compose: the port on your computer |
+| `PORT`, `HOST` | `3000`, `0.0.0.0` | Without Docker: where the app listens |
 | `NIFI_URL` | | Filled in on the sign-in page |
 | `NIFI_VERIFY_TLS` | `false` | Check NiFi's certificate |
-| `NIFI_CA_FILE` | | Certificate file of your own authority. Switches the check on |
-| `DATA_DIR` | `./data`, in Docker `/data` | Where analyses are kept |
+| `NIFI_CA_FILE` | | Certificate file of your own authority. Switches the check on. With Docker Compose, also remove the `#` in front of `./certs:/certs:ro`, put the file into the folder `certs`, and use `/certs/your-file.pem` |
+| `DATA_DIR` | `./data` | Without Docker: where analyses are kept |
 | `ANALYSIS_TTL_HOURS` | `24` | Analyses are deleted this long after they finish |
 | `MAX_PARALLEL_ANALYSES` | `2` | More wait their turn. One person can have 3 waiting or running |
 | `TRUST_PROXY` | `false` | Set to `true` behind a proxy, so that the app believes its `X-Forwarded-For` and `X-Forwarded-Proto` |

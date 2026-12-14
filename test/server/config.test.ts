@@ -46,12 +46,12 @@ describe('the settings', () => {
 
 	it('can all be set with Docker Compose', () => {
 		const compose = readFileSync(path.join(PROJECT_ROOT, 'docker-compose.yml'), 'utf8');
-		const documented = [...readFileSync(path.join(PROJECT_ROOT, 'README.md'), 'utf8').matchAll(/^\| (`[A-Z_`, ]+) \|/gm)]
-			.flatMap(([, names = '']) => names.replaceAll('`', '').split(', '));
+		const documented = readFileSync(path.join(PROJECT_ROOT, 'README.md'), 'utf8').split('\n')
+			// The image sets these itself, and the README has to say that they are for running without it.
+			.filter(line => !line.includes('| Without Docker: '))
+			.flatMap(line => /^\| (`[A-Z_`, ]+) \|/.exec(line)?.[1]?.replaceAll('`', '').split(', ') ?? []);
 		expect(documented).toContain('TRUST_PROXY');
-		// The image sets these three itself.
-		const missing = documented.filter(name => !['PORT', 'HOST', 'DATA_DIR'].includes(name) && !compose.includes(`${name}: \${${name}:-}`));
-		expect(missing).toEqual([]);
+		expect(documented.filter(name => !compose.includes(`\${${name}:-`))).toEqual([]);
 	});
 
 	it('list all mistakes at once', () => {
