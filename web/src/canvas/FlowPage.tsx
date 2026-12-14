@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
-import { api, RequestError } from '../api.js';
+import { api } from '../api.js';
 import { latestCompleted, useWorkspace } from '../app-context.js';
 import { Empty, Failure, Notice } from '../components/feedback.js';
 import { asSentence, clockWithSeconds } from '../format.js';
 import { useResource } from '../hooks/use-resource.js';
 import { linkTo, navigate } from '../hooks/use-route.js';
 import { Icon } from '../icons.js';
+import { RequestError } from '../request.js';
 import type { Crumb } from '../types.js';
 import { Canvas, cardOf } from './Canvas.js';
 import { Details } from './details.js';

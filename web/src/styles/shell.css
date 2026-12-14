@@ -63,13 +63,11 @@
 .search-hit-name { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search-hit-place { max-width: 45%; color: var(--ink-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* --- A change that waits for approval ------------------------------------------------- */
-.waiting-banner {
-	z-index: 4; display: flex; align-items: center; gap: 12px; padding: 8px 20px;
-	background: var(--warning-wash); border-bottom: 1px solid var(--warning-line); font-size: 13px;
-}
-.waiting-banner > .icon { color: var(--warning-ink); }
-.waiting-banner p { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* --- A page with text in one column ------------------------------------------------------ */
+.page { position: absolute; inset: 0; display: grid; gap: 20px; align-content: start; padding: 24px max(24px, calc(50% - 440px)) 48px; overflow-y: auto; }
+.page > * { min-width: 0; }
+.page-head { display: grid; gap: 4px; }
+.page-head p { max-width: 100ch; }
 
 /* --- Sign in ------------------------------------------------------------------------------ */
 .sign-in {

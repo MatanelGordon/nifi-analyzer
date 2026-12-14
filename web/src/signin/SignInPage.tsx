@@ -1,20 +1,25 @@
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
-import { api } from '../api.js';
 import { Failure, Notice } from '../components/feedback.js';
 import { useAction } from '../hooks/use-action.js';
 import { isText, useStored } from '../hooks/use-stored.js';
 import { Icon } from '../icons.js';
-import type { AppInfo, SessionInfo } from '../types.js';
+import { sessionApi } from '../request.js';
+import type { SessionInfo } from '../types.js';
+
+/** What the sign-in page has to know about the app it belongs to. */
+export interface AppBasics { readonly version: string; readonly defaultUrl: string | null; readonly verifyTlsByDefault: boolean }
 
 interface SignInPageProps {
-	readonly app: AppInfo;
+	readonly name: string;
+	readonly purpose: string;
+	readonly app: AppBasics;
 	readonly notice: string | null;
 	readonly theme: 'light' | 'dark';
 	readonly onToggleTheme: () => void;
 	readonly onSignedIn: (session: SessionInfo) => void;
 }
 
-export function SignInPage({ app, notice, theme, onToggleTheme, onSignedIn }: SignInPageProps): ReactElement {
+export function SignInPage({ name, purpose, app, notice, theme, onToggleTheme, onSignedIn }: SignInPageProps): ReactElement {
 	const [lastUrl, setLastUrl] = useStored('url', '', isText);
 	const [lastUsername, setLastUsername] = useStored('username', '', isText);
 	const [url, setUrl] = useState(lastUrl || app.defaultUrl || '');
@@ -22,11 +27,11 @@ export function SignInPage({ app, notice, theme, onToggleTheme, onSignedIn }: Si
 	const [password, setPassword] = useState('');
 	const [verifyTls, setVerifyTls] = useState(app.verifyTlsByDefault);
 	useEffect(() => {
-		document.title = 'Sign in · NiFi Analyzer';
-	}, []);
+		document.title = `Sign in · ${name}`;
+	}, [name]);
 
 	const signIn = useAction(async () => {
-		const session = await api.signIn({ url, username, password, verifyTls });
+		const session = await sessionApi.signIn({ url, username, password, verifyTls });
 		setLastUrl(session.url);
 		setLastUsername(username);
 		onSignedIn(session);
@@ -45,8 +50,8 @@ export function SignInPage({ app, notice, theme, onToggleTheme, onSignedIn }: Si
 				<header className="sign-in-head">
 					<Icon name="drop" size={52} />
 					<div>
-						<h1>NiFi Analyzer</h1>
-						<p className="muted">Find what slows a flow down, and why.</p>
+						<h1>{name}</h1>
+						<p className="muted">{purpose}</p>
 					</div>
 				</header>
 				{notice && !signIn.error && <Notice>{notice}</Notice>}

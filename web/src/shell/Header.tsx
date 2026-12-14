@@ -1,40 +1,33 @@
 import type { ReactElement } from 'react';
-import { useWorkspace } from '../app-context.js';
-import { linkTo, type Route } from '../hooks/use-route.js';
+import type { Link } from '../hooks/use-address.js';
 import { Icon, type IconName } from '../icons.js';
+import type { Access } from '../signin/SessionGate.js';
 
-interface NavItem { readonly page: Route['page']; readonly label: string; readonly icon: IconName; readonly route: Route }
-
-const NAVIGATION: readonly NavItem[] = [
-	{ page: 'flow', label: 'Flow', icon: 'flow', route: { page: 'flow', groupId: 'root', selected: null } },
-	{ page: 'analyses', label: 'Analyses', icon: 'analyze', route: { page: 'analyses', analysisId: null } },
-	{ page: 'query', label: 'Query', icon: 'query', route: { page: 'query', analysisId: null } },
-	{ page: 'changes', label: 'Changes', icon: 'changes', route: { page: 'changes' } },
-	{ page: 'connect', label: 'Connect AI', icon: 'connect', route: { page: 'connect' } },
-];
-
-interface HeaderProps {
-	readonly page: Route['page'];
-	readonly waiting: number;
-	readonly theme: 'light' | 'dark';
-	readonly onToggleTheme: () => void;
+export interface NavItem {
+	readonly label: string;
+	readonly icon: IconName;
+	readonly link: Link;
+	readonly isCurrent: boolean;
+	/** How many things wait for the person there. */
+	readonly waiting?: number;
 }
 
-export function Header({ page, waiting, theme, onToggleTheme }: HeaderProps): ReactElement {
-	const { session, signOut } = useWorkspace();
+interface HeaderProps { readonly name: string; readonly home: Link; readonly items: readonly NavItem[]; readonly access: Access }
+
+export function Header({ name, home, items, access: { session, signOut, theme, onToggleTheme } }: HeaderProps): ReactElement {
 	const host = session.url.replace(/^https?:\/\//, '');
 	return (
 		<header className="header">
-			<a className="brand" {...linkTo({ page: 'flow', groupId: 'root', selected: null })}>
+			<a className="brand" {...home}>
 				<Icon name="drop" size={32} />
-				<span>NiFi Analyzer</span>
+				<span>{name}</span>
 			</a>
 			<nav className="nav" aria-label="Pages">
-				{NAVIGATION.map(item => (
-					<a key={item.page} className="nav-item" title={item.label} aria-current={item.page === page ? 'page' : undefined} {...linkTo(item.route)}>
-						<Icon name={item.icon} size={18} />
-						<span className="nav-label">{item.label}</span>
-						{item.page === 'changes' && waiting > 0 && <span className="nav-badge" aria-label={`${waiting} waiting`}>{waiting}</span>}
+				{items.map(({ label, icon, link, isCurrent, waiting = 0 }) => (
+					<a key={label} className="nav-item" title={label} aria-current={isCurrent ? 'page' : undefined} {...link}>
+						<Icon name={icon} size={18} />
+						<span className="nav-label">{label}</span>
+						{waiting > 0 && <span className="nav-badge" aria-label={`${waiting} waiting`}>{waiting}</span>}
 					</a>
 				))}
 			</nav>

@@ -9,7 +9,7 @@ import type { AnalysisReport, Finding, GroupFlow, SessionInfo } from '../src/typ
 describe('addresses of the app', () => {
 	it.each<Route>([
 		{ page: 'flow', groupId: 'root', selected: null }, { page: 'flow', groupId: 'a b/c', selected: 'x&y' },
-		{ page: 'analyses', analysisId: null }, { page: 'analyses', analysisId: '1' }, { page: 'query', analysisId: '1' }, { page: 'changes' }, { page: 'connect' },
+		{ page: 'analyses', analysisId: null }, { page: 'analyses', analysisId: '1' }, { page: 'query', analysisId: '1' },
 	])('lead back to the same page: %o', route => {
 		const url = new URL(toPath(route), 'http://app');
 		expect(fromLocation(url.pathname, url.search)).toEqual(route);

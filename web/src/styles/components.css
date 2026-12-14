@@ -133,3 +133,8 @@
 .code { position: relative; border: 1px solid var(--border); border-radius: 2px; background: var(--surface-2); }
 .code pre { margin: 0; padding: 12px 92px 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
 .code .button { position: absolute; top: 7px; right: 7px; }
+
+/* --- Text ------------------------------------------------------------------------------------- */
+.plain-list { display: grid; gap: 4px; margin-top: 4px; padding-left: 18px; list-style: disc; }
+.stack { display: grid; gap: 16px; align-content: start; }
+.stack > * { min-width: 0; }

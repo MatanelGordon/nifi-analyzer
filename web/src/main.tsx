@@ -1,11 +1,4 @@
-import '@fontsource/roboto/400.css';
-import '@fontsource/roboto/500.css';
-import '@fontsource/roboto/700.css';
-import '@fontsource/roboto-slab/500.css';
-import './styles/tokens.css';
-import './styles/base.css';
-import './styles/components.css';
-import './styles/shell.css';
+import './styles/common.js';
 import './styles/canvas.css';
 import './styles/pages.css';
 import { StrictMode } from 'react';

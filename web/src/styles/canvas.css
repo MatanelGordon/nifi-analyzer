@@ -196,7 +196,6 @@
 .drawer-findings .critical { border-color: var(--critical-line); background: var(--critical-wash); }
 .drawer-findings .warning { border-color: var(--warning-line); background: var(--warning-wash); }
 .drawer-findings em { font-style: normal; font-weight: 500; }
-.plain-list { display: grid; gap: 4px; margin-top: 4px; padding-left: 18px; list-style: disc; }
 .bulletins { display: grid; gap: 10px; max-height: 260px; overflow-y: auto; }
 .bulletins p { margin-top: 2px; }
 .bulletin-level { margin-right: 8px; font-size: 12px; font-weight: 700; color: var(--ink-2); }

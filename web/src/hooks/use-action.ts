@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { messageOf } from '../api.js';
+import { messageOf } from '../request.js';
 
 export interface Action<A extends readonly unknown[]> {
 	readonly run: (...args: A) => Promise<void>;
