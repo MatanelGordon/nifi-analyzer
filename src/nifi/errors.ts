@@ -17,14 +17,16 @@ export type NiFiErrorKind =
 /** An error whose message can be shown to a person as it is. */
 export class NiFiError extends Error {
 	override readonly name = 'NiFiError';
+	readonly retryAfterMs: number | undefined;
 
 	constructor(
 		readonly kind: NiFiErrorKind,
 		message: string,
 		readonly status?: number,
-		options?: ErrorOptions
+		options?: ErrorOptions & { readonly retryAfterMs?: number }
 	) {
 		super(message, options);
+		this.retryAfterMs = options?.retryAfterMs;
 	}
 }
 
@@ -117,16 +119,16 @@ export function mayHaveHappened(error: unknown): boolean {
 	return (error.kind === 'timeout' || error.kind === 'unreachable') && !(typeof code === 'string' && NOT_SENT_CODES.has(code));
 }
 
-export function fromResponse(status: number, body: unknown, host: string): NiFiError {
+export function fromResponse(status: number, body: unknown, host: string, options?: ErrorOptions & { readonly retryAfterMs?: number }): NiFiError {
 	const text = extractMessage(body);
 
 	if (isRejectedHost(body)) return rejectedHost(host, status);
-	if (status === 401) return new NiFiError('credentials', text || 'NiFi did not accept the login.', status);
-	if (status === 403) return new NiFiError('forbidden', text || 'Your NiFi user is not allowed to do this.', status);
-	if (status === 404) return new NiFiError('not-found', text || 'NiFi could not find this component.', status);
-	if (status === 409) return new NiFiError('conflict', text || 'NiFi rejected this because of the current state of the flow.', status);
-	if (status >= 500) return new NiFiError('server', text || `NiFi failed with status ${status}.`, status);
-	return new NiFiError('bad-request', text || `NiFi answered with status ${status}.`, status);
+	if (status === 401) return new NiFiError('credentials', text || 'NiFi did not accept the login.', status, options);
+	if (status === 403) return new NiFiError('forbidden', text || 'Your NiFi user is not allowed to do this.', status, options);
+	if (status === 404) return new NiFiError('not-found', text || 'NiFi could not find this component.', status, options);
+	if (status === 409) return new NiFiError('conflict', text || 'NiFi rejected this because of the current state of the flow.', status, options);
+	if (status >= 500) return new NiFiError('server', text || `NiFi failed with status ${status}.`, status, options);
+	return new NiFiError('bad-request', text || `NiFi answered with status ${status}.`, status, options);
 }
 
 export function rejectedHost(host: string, status?: number): NiFiError {

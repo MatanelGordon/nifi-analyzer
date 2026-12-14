@@ -76,10 +76,10 @@ export function createStore(filePath: string): AnalysisStore {
 	};
 	const hasProcessor = db.prepare('SELECT 1 FROM processors_info WHERE id = ?');
 
-	const saveProcessor = (processor: Processor): void => {
+	const saveProcessor = (processor: Processor, groupId: string): void => {
 		statements.processor.run(
 			processor.id, processor.name, processor.type, processor.runDurationMs, processor.concurrentTasks,
-			processor.schedulingStrategy, processor.runSchedule, processor.execution, processor.comments, processor.groupId,
+			processor.schedulingStrategy, processor.runSchedule, processor.execution, processor.comments, groupId,
 			processor.status, processor.validationErrors.join('\n') || null, processor.penaltyDuration, processor.yieldDuration
 		);
 		for (const [name, value] of Object.entries(processor.properties)) {
@@ -137,7 +137,8 @@ export function createStore(filePath: string): AnalysisStore {
 				flow.id, flow.name, flow.parentId, flow.path.map(crumb => crumb.name).join(' / '), Math.max(flow.path.length - 1, 0),
 				null, null, null, null
 			);
-			for (const processor of flow.processors) saveProcessor(processor);
+			// By its own account it may already be in another group, which is not stored yet, or never will be.
+			for (const processor of flow.processors) saveProcessor(processor, flow.id);
 			for (const connection of flow.connections) saveConnection(connection);
 			// The details of a child are only listed in its parent, which is always saved first.
 			for (const child of flow.groups) {

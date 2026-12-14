@@ -23,8 +23,9 @@ export interface Fault {
 	/** How often to misbehave before answering normally again. Always, when left out. */
 	readonly times?: number;
 	readonly status?: number;
-	readonly body?: string;
+	readonly body?: unknown;
 	readonly contentType?: string;
+	readonly headers?: Readonly<Record<string, string | string[]>>;
 	/** Cuts the connection without an answer. */
 	readonly reset?: boolean;
 	/** Waits before answering. Alone it only makes the normal answer slow. */

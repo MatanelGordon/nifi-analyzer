@@ -2,7 +2,7 @@ import { SMALL_ANSWER_BYTES, type NiFiClient, type RequestOptions } from './clie
 import type { BulletinEntityDto, GroupFlowResponse, StatusHistoryResponse } from './dto.js';
 import { NiFiError, notNiFi } from './errors.js';
 import type { Bulletin, ClusterInfo, FlowStatus, GroupFlow, NiFiInfo, SearchHit, StatusHistory } from './model.js';
-import { toBulletins, toGroupFlow, toStatusHistory } from './normalize.js';
+import { toBulletins, toGroupFlow, toStatusHistory, type OnLeftOut } from './normalize.js';
 
 type ReadOptions = Omit<RequestOptions, 'query'>;
 
@@ -45,8 +45,10 @@ export async function getFlowStatus(client: NiFiClient, options?: ReadOptions): 
 }
 
 /** Everything directly inside one process group, with live numbers. `root` is accepted as an id. */
-export async function getGroupFlow(client: NiFiClient, groupId: string, options?: ReadOptions): Promise<GroupFlow> {
-	return toGroupFlow(await client.get<GroupFlowResponse>(`/flow/process-groups/${encodeURIComponent(groupId)}`, options));
+export async function getGroupFlow(client: NiFiClient, groupId: string, options?: ReadOptions, onLeftOut?: OnLeftOut): Promise<GroupFlow> {
+	const flow = toGroupFlow(await client.get<GroupFlowResponse>(`/flow/process-groups/${encodeURIComponent(groupId)}`, options), onLeftOut);
+	if (!flow.id) throw new NiFiError('server', 'NiFi answered without the process group that was asked for.');
+	return flow;
 }
 
 export async function getStatusHistory(client: NiFiClient, processorId: string, options?: ReadOptions): Promise<StatusHistory> {

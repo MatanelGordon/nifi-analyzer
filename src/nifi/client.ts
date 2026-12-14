@@ -168,7 +168,8 @@ export function createNiFiClient(options: NiFiClientOptions): NiFiClient {
 			} catch (error) {
 				const delay = delays[tries];
 				if (delay === undefined || !isTransient(error) || options.signal?.aborted) throw error;
-				await sleep(Math.min(delay, MAX_RETRY_AFTER_MS), options.signal);
+				const asked = error instanceof NiFiError ? error.retryAfterMs ?? 0 : 0;
+				await sleep(Math.min(Math.max(delay, asked), MAX_RETRY_AFTER_MS), options.signal);
 			}
 		}
 	}
@@ -210,13 +211,25 @@ function createTransport(url: string, options: NiFiClientOptions): AxiosInstance
 function unwrap<T>(response: AxiosResponse<T>, host: string): T {
 	const { status, data } = response;
 	if (status >= 300 && status < 400) throw redirected(host, response.headers.location);
-	if (status < 200 || status >= 300) throw fromResponse(status, data, host);
+	if (status < 200 || status >= 300) {
+		const retry = retryAfterMs(response.headers['retry-after']);
+		throw fromResponse(status, data, host, retry === undefined ? undefined : { retryAfterMs: retry });
+	}
 	// NiFi 1.x reports a rejected host name as an HTML page with status 200, and a
 	// single sign-on proxy answers with its login page.
 	if (looksLikeHtml(data)) {
 		throw isRejectedHost(data) ? rejectedHost(host, status) : notNiFi(host);
 	}
 	return data;
+}
+
+function retryAfterMs(raw: unknown): number | undefined {
+	const value = Array.isArray(raw) ? raw[0] : raw;
+	if (typeof value !== 'string' && typeof value !== 'number') return undefined;
+	const seconds = Number(value);
+	if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+	const at = Date.parse(String(value));
+	return Number.isFinite(at) ? Math.max(at - Date.now(), 0) : undefined;
 }
 
 function authHeader(auth: Auth): Record<string, string> {

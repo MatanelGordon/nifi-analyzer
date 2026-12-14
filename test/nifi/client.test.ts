@@ -40,6 +40,14 @@ describe('a read that fails for a moment', () => {
 		expect(await failureOf(getInfo(clientFor(nifi)))).toMatchObject({ status });
 		expect(nifi.count('GET', /about/)).toBe(1);
 	});
+
+	it.each([429, 503])('waits as long as status %i asks before trying again', async status => {
+		const nifi = await resources.nifi();
+		nifi.fail({ path: /about/, times: 1, status, headers: { 'Retry-After': '1' } });
+		const started = Date.now();
+		expect(await getInfo(clientFor(nifi, { retryDelaysMs: [0] }))).toMatchObject({ version: '1.28.0' });
+		expect(Date.now() - started).toBeGreaterThanOrEqual(900);
+	});
 });
 
 describe('a change that fails', () => {

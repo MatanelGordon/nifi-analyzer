@@ -30,6 +30,9 @@ export interface FakeNiFiOptions {
 export interface FakeBulletin { readonly sourceId: string; readonly sourceName: string; readonly groupId: string | null; readonly message: string; readonly level?: string; readonly nodeAddress?: string }
 export type FakeNiFi = Awaited<ReturnType<typeof startFakeNiFi>>;
 
+/** Returns what is sent instead of `body`. */
+export type Garble = (body: unknown, request: FakeRequest) => unknown;
+
 export const REJECTED_HOST_PAGE = '<h1>System Error</h1>\n<h2>The request contained an invalid host header [<code>nifi:8443</code>] in the request [<code>/nifi-api</code>]. Check for request manipulation or third-party intercept.</h2>';
 const TOKEN_LIFETIME_MS = 8 * 3_600_000;
 
@@ -50,6 +53,7 @@ export async function startFakeNiFi(options: FakeNiFiOptions = {}) {
 	let bulletins: readonly FakeBulletin[] = [];
 	let requests: readonly FakeRequest[] = [];
 	let faults: ReadonlyArray<Fault & { readonly left: number }> = [];
+	let garble: Garble | null = null;
 	let tokens: ReadonlySet<string> = new Set();
 	let logins = 0;
 	let atOnce = 0;
@@ -93,6 +97,9 @@ export async function startFakeNiFi(options: FakeNiFiOptions = {}) {
 		return faults[index];
 	}
 
+	const garbled = (request: FakeRequest, reply: HttpReply): HttpReply =>
+		garble && typeof reply.body === 'object' ? new HttpReply(reply.status, garble(reply.body, request), reply.headers) : reply;
+
 	async function respond(incoming: IncomingMessage, outgoing: ServerResponse): Promise<void> {
 		const request = await readRequest(incoming);
 		requests = [...requests, request];
@@ -100,8 +107,8 @@ export async function startFakeNiFi(options: FakeNiFiOptions = {}) {
 		if (fault?.delayMs) await wait(fault.delayMs, undefined, { ref: false });
 		if (fault?.reset) return void incoming.socket.destroy();
 		send(outgoing, fault?.status !== undefined || fault?.body !== undefined
-			? new HttpReply(fault.status ?? 200, fault.body ?? '', { 'Content-Type': fault.contentType ?? 'text/plain' })
-			: catchReply(() => handle(request)));
+			? new HttpReply(fault.status ?? 200, fault.body ?? '', { 'Content-Type': fault.contentType ?? 'text/plain', ...fault.headers })
+			: garbled(request, catchReply(() => handle(request))));
 	}
 
 	const server = createServer((incoming, outgoing) => {
@@ -126,6 +133,8 @@ export async function startFakeNiFi(options: FakeNiFiOptions = {}) {
 		count: (method: string, path: RegExp): number => requests.filter(r => r.method === method && path.test(r.path)).length,
 		fail: (...more: readonly Fault[]): void => { faults = [...faults, ...more.map(fault => ({ ...fault, left: fault.times ?? Infinity }))]; },
 		recover: (): void => { faults = []; },
+		/** Changes every JSON answer from now on. */
+		garble: (change: Garble | null): void => { garble = change; },
 		expireTokens: (): void => { tokens = new Set(); },
 		changePassword: (next: string): void => { password = next; },
 		setBulletins: (next: readonly FakeBulletin[]): void => { bulletins = next; },

@@ -1,5 +1,6 @@
 import { sleep, type NiFiClient } from './client.js';
 import { NiFiError } from './errors.js';
+import { numberOr, objectsIn, textOr, textsIn } from './normalize-values.js';
 import { formatRequestTime, parseEventTime } from './time.js';
 
 export interface ProvenanceEvent {
@@ -199,9 +200,11 @@ async function runQuery(client: NiFiClient, query: PageQuery, options: Provenanc
 		if (full) return full;
 
 		const { results } = (await client.get<ProvenanceResponse>(`/provenance/${id}`, { signal, query: { summarize: false, incrementalResults: false } })).provenance ?? {};
-		const [events, errors] = [results?.provenanceEvents ?? [], results?.errors ?? []];
+		const offset = numberOr(results?.timeOffset, 0);
+		const events = objectsIn(results?.provenanceEvents).flatMap(dto => toEvent(dto, offset));
+		const errors = textsIn(results?.errors);
 		if (events.length === 0 && errors.length > 0) throw new NiFiError('server', errors.join(' '));
-		return { kind: 'events', events: newestFirst(events.flatMap(dto => toEvent(dto, results?.timeOffset ?? 0))), errors };
+		return { kind: 'events', events: newestFirst(events), errors };
 	} finally {
 		// Frees the query on the server. Failing to do so is harmless: NiFi expires it.
 		await client.delete(`/provenance/${id}`).catch(() => undefined);
@@ -210,13 +213,13 @@ async function runQuery(client: NiFiClient, query: PageQuery, options: Provenanc
 
 /** Null when the page has room left, or when its times cannot be read and it therefore cannot be divided. */
 function asFullPage({ results, submissionTime }: ProvenanceDto, pageSize: number): Page | null {
-	const events = results?.provenanceEvents ?? [];
+	const events = objectsIn(results?.provenanceEvents);
 	if (events.length < pageSize) return null;
-	const offset = results?.timeOffset ?? 0;
-	const times = events.map(event => parseEventTime(event.eventTime, offset)).filter(time => time !== null);
+	const offset = numberOr(results?.timeOffset, 0);
+	const times = events.map(event => parseEventTime(textOr(event.eventTime, undefined), offset)).filter(time => time !== null);
 	if (times.length === 0) return null;
 	const [oldest, newest] = times.reduce(([min, max], time) => [Math.min(min, time), Math.max(max, time)], [Infinity, -Infinity]);
-	return { kind: 'full', oldest, newest, serverTime: parseEventTime(submissionTime, offset) };
+	return { kind: 'full', oldest, newest, serverTime: parseEventTime(textOr(submissionTime, undefined), offset) };
 }
 
 const newestFirst = (events: readonly ProvenanceEvent[]): readonly ProvenanceEvent[] =>
@@ -253,30 +256,33 @@ function toRequest({ span, pageSize, ...query }: PageQuery): object {
 }
 
 function toEvent(dto: EventDto, utcOffsetMs: number): ProvenanceEvent[] {
-	if (dto.eventId === undefined || !dto.flowFileUuid) return [];
+	const eventId = numberOr(dto.eventId, null);
+	const flowFileUuid = textOr(dto.flowFileUuid, '');
+	if (eventId === null || !flowFileUuid) return [];
 	return [{
-		eventId: dto.eventId,
-		nodeId: dto.clusterNodeId ?? null,
-		nodeAddress: dto.clusterNodeAddress ?? null,
-		time: parseEventTime(dto.eventTime, utcOffsetMs),
-		type: dto.eventType ?? null,
-		// NiFi sends -1 when it does not know the duration.
+		eventId,
+		nodeId: textOr(dto.clusterNodeId, null),
+		nodeAddress: textOr(dto.clusterNodeAddress, null),
+		time: parseEventTime(textOr(dto.eventTime, undefined), utcOffsetMs),
+		type: textOr(dto.eventType, null),
 		durationMs: nonNegative(dto.eventDuration),
 		lineageMs: nonNegative(dto.lineageDuration),
-		flowFileUuid: dto.flowFileUuid,
-		sizeBytes: dto.fileSizeBytes ?? null,
-		groupId: dto.groupId ?? null,
-		componentId: dto.componentId ?? null,
-		componentName: dto.componentName ?? null,
-		contentEqual: dto.contentEqual ?? null,
-		relationship: dto.relationship ?? null,
-		details: dto.details ?? null,
-		attributes: (dto.attributes ?? []).flatMap(a => a.name ? [{ name: a.name, value: a.value ?? '' }] : []),
-		parentUuids: dto.parentUuids ?? [],
-		childUuids: dto.childUuids ?? [],
+		flowFileUuid,
+		sizeBytes: numberOr(dto.fileSizeBytes, null),
+		groupId: textOr(dto.groupId, null),
+		componentId: textOr(dto.componentId, null),
+		componentName: textOr(dto.componentName, null),
+		contentEqual: typeof dto.contentEqual === 'boolean' ? dto.contentEqual : null,
+		relationship: textOr(dto.relationship, null),
+		details: textOr(dto.details, null),
+		attributes: objectsIn(dto.attributes).flatMap(({ name, value }) => textOr(name, '') ? [{ name: textOr(name, ''), value: textOr(value, '') }] : []),
+		parentUuids: textsIn(dto.parentUuids),
+		childUuids: textsIn(dto.childUuids),
 	}];
 }
 
-function nonNegative(value: number | undefined): number | null {
-	return value === undefined || value < 0 ? null : value;
+/** NiFi sends -1 when it does not know a duration. */
+function nonNegative(value: unknown): number | null {
+	const number = numberOr(value, null);
+	return number === null || number < 0 ? null : number;
 }

@@ -71,7 +71,7 @@ export async function collect(client: NiFiClient, store: AnalysisStore, options:
 	}
 
 	progress.onStep('groups', null);
-	const root = await getGroupFlow(client, options.groupId, { signal });
+	const root = await getGroupFlow(client, options.groupId, { signal }, problem => report({ step: 'groups', ...problem }));
 	store.saveInfo({
 		nifi_url: client.url, nifi_version: info.version, nifi_timezone: info.timezone,
 		clustered: String(cluster.clustered), nodes_connected: cluster.connectedNodes, nodes_total: cluster.totalNodes,
@@ -115,7 +115,8 @@ interface Run {
 
 async function walkGroups({ client, store, report, progress, signal, bestEffort }: Run, root: GroupFlow): Promise<GroupFlow[]> {
 	const flows: GroupFlow[] = [];
-	let level: readonly GroupFlow[] = [root];
+	const once = createRepeatFilter(report);
+	let level: readonly GroupFlow[] = [once(root)];
 	let known = 1;
 	// Level by level, so a parent is always stored before its children.
 	while (level.length > 0) {
@@ -127,21 +128,41 @@ async function walkGroups({ client, store, report, progress, signal, bestEffort 
 		known += children.length;
 		progress.onAdvance('groups', flows.length, known);
 		const loaded = await mapLimit(children, GROUP_CONCURRENCY, child =>
-			bestEffort(() => getGroupFlow(client, child.id, { signal }), message =>
+			bestEffort(() => getGroupFlow(client, child.id, { signal }, problem => report({ step: 'groups', ...problem })), message =>
 				report({ step: 'groups', componentId: child.id, componentName: child.name, message }))
 		);
-		level = loaded.filter(flow => flow !== null);
+		level = loaded.filter(flow => flow !== null).map(once);
 	}
 	return flows;
+}
+
+/**
+ * Reading a large flow takes a while, and somebody may move a component meanwhile. Then NiFi lists it
+ * in its old and in its new group. It stays where it was found first, so that it counts only once.
+ */
+function createRepeatFilter(report: (issue: Issue) => void): (flow: GroupFlow) => GroupFlow {
+	const seen = new Set<string>();
+	const isNew = ({ id, name }: { readonly id: string; readonly name: string }): boolean => {
+		if (!seen.has(id)) {
+			seen.add(id);
+			return true;
+		}
+		report({ step: 'groups', componentId: id, componentName: name, message: 'It was moved while the flow was being read. It is listed in the group where it was found first.' });
+		return false;
+	};
+	return flow => {
+		seen.add(flow.id);
+		return { ...flow, groups: flow.groups.filter(isNew), processors: flow.processors.filter(isNew) };
+	};
 }
 
 async function collectMetrics({ client, store, report, progress, signal, bestEffort }: Run, processors: readonly Processor[]): Promise<void> {
 	progress.onStep('metrics', processors.length);
 	let done = 0;
 	await mapLimit(processors, METRICS_CONCURRENCY, async processor => {
-		const history = await bestEffort(() => getStatusHistory(client, processor.id, { signal }), message =>
-			report({ step: 'metrics', componentId: processor.id, componentName: processor.name, message }));
-		if (history) store.saveHistory(processor.id, history);
+		await bestEffort(async () => {
+			store.saveHistory(processor.id, await getStatusHistory(client, processor.id, { signal }));
+		}, message => report({ step: 'metrics', componentId: processor.id, componentName: processor.name, message }));
 		progress.onAdvance('metrics', ++done, processors.length);
 	});
 }
@@ -149,9 +170,10 @@ async function collectMetrics({ client, store, report, progress, signal, bestEff
 async function collectBulletins({ client, store, report, progress, signal, bestEffort }: Run, flows: readonly GroupFlow[]): Promise<void> {
 	progress.onStep('bulletins', null);
 	const groupIds = new Set(flows.map(flow => flow.id));
-	const bulletins = await bestEffort(() => getBulletins(client, { limit: MAX_BULLETINS }, { signal }), message =>
-		report({ step: 'bulletins', componentId: null, componentName: 'Bulletins', message }));
-	if (bulletins) store.saveBulletins(bulletins.filter(bulletin => bulletin.groupId === null || groupIds.has(bulletin.groupId)));
+	await bestEffort(async () => {
+		const bulletins = await getBulletins(client, { limit: MAX_BULLETINS }, { signal });
+		store.saveBulletins(bulletins.filter(bulletin => bulletin.groupId === null || groupIds.has(bulletin.groupId)));
+	}, message => report({ step: 'bulletins', componentId: null, componentName: 'Bulletins', message }));
 }
 
 async function collectProvenance({ client, store, report, progress, signal, bestEffort }: Run, processors: readonly Processor[], options: CollectOptions): Promise<number> {
