@@ -4,6 +4,9 @@
 # Usage: ./stop-nifi.sh [v1|v2|all]
 # Default: all (stops both v1 and v2 if running)
 
+# The compose file and its settings are one folder up, wherever this is started from
+cd "$(dirname "$0")/.." || exit 1
+
 VERSION=${1:-all}
 
 case $VERSION in
@@ -39,4 +42,4 @@ esac
 
 echo ""
 echo "📊 To start NiFi again, run:"
-echo "   ./scripts/start-nifi.sh [v1|v2]"
+echo "   nifi/scripts/start-nifi.sh [v1|v2]"
