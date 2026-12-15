@@ -13,6 +13,7 @@ export function AnalysesPage({ analysisId }: { readonly analysisId: string | nul
 	const [isStarting, setStarting] = useState(false);
 	const list = analyses.data?.toSorted((a, b) => b.createdAt - a.createdAt) ?? [];
 	const shown = list.find(analysis => analysis.id === analysisId) ?? (analysisId ? null : list[0] ?? null);
+	const isListBehind = useIsListBehind(analysisId, analyses.updatedAt);
 	// From here on the page stays with this analysis, also when an AI client starts another one.
 	const shownId = shown?.id;
 	useEffect(() => {
@@ -32,8 +33,8 @@ export function AnalysesPage({ analysisId }: { readonly analysisId: string | nul
 			</aside>
 			<section className="content">
 				{shown && <AnalysisView key={shown.id} analysisId={shown.id} onAgain={() => setStarting(true)} />}
-				{!shown && !analyses.data && !analyses.error && <Loading />}
-				{!shown && analyses.data && (analysisId
+				{!shown && (!analyses.data || isListBehind) && !analyses.error && <Loading />}
+				{!shown && analyses.data && !isListBehind && (analysisId
 					? <Empty icon="analyze" title="This analysis is gone"><p>It was deleted or has expired. Start a new one to see the current state of the flow.</p>{startButton}</Empty>
 					: (
 						<Empty icon="analyze" title="Find what slows your flow down">
@@ -45,6 +46,16 @@ export function AnalysesPage({ analysisId }: { readonly analysisId: string | nul
 			{isStarting && <StartDialog onClose={() => setStarting(false)} />}
 		</div>
 	);
+}
+
+/**
+ * An analysis that was just started is missing from a list that was loaded before. Only a list
+ * loaded after the page asked for it can tell that it is gone.
+ */
+function useIsListBehind(analysisId: string | null, updatedAt: number | null): boolean {
+	const [asked, setAsked] = useState({ analysisId, at: Date.now() });
+	if (asked.analysisId !== analysisId) setAsked({ analysisId, at: Date.now() });
+	return analysisId !== null && (updatedAt === null || updatedAt < asked.at);
 }
 
 const STATES: Readonly<Record<AnalysisState, { readonly icon: IconName; readonly tone: string; readonly text: string }>> = {
