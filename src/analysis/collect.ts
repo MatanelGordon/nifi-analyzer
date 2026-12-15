@@ -150,9 +150,23 @@ function createRepeatFilter(report: (issue: Issue) => void): (flow: GroupFlow) =
 		report({ step: 'groups', componentId: id, componentName: name, message: 'It was moved while the flow was being read. It is listed in the group where it was found first.' });
 		return false;
 	};
+	// Moves along with what it belongs to, which is reported already.
+	const isFirst = ({ id }: { readonly id: string }): boolean => {
+		if (seen.has(id)) return false;
+		seen.add(id);
+		return true;
+	};
 	return flow => {
 		seen.add(flow.id);
-		return { ...flow, groups: flow.groups.filter(isNew), processors: flow.processors.filter(isNew) };
+		return {
+			...flow,
+			groups: flow.groups.filter(isNew),
+			processors: flow.processors.filter(isNew),
+			ports: flow.ports.filter(isFirst),
+			funnels: flow.funnels.filter(isFirst),
+			remoteGroups: flow.remoteGroups.filter(isFirst),
+			connections: flow.connections.filter(isFirst),
+		};
 	};
 }
 

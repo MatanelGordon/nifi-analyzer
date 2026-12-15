@@ -49,6 +49,23 @@ describe('a flow that is changed while it is read', () => {
 		expect(issuesOf(filePath)).toEqual([{ component: 'Moved', message: expect.stringContaining('moved while the flow was being read') }]);
 	});
 
+	it('counts a connection once that is listed in its old and in its new group', async () => {
+		const nifi = await resources.nifi();
+		const child = nifi.flow.addGroup({ name: 'Child' });
+		const [a, b] = [nifi.flow.addProcessor({ name: 'A' }), nifi.flow.addProcessor({ name: 'B' })];
+		nifi.flow.addConnection({ sourceId: a.id, destinationId: b.id, relationships: ['success'] });
+		let moved: readonly Entity[] = [];
+		nifi.garble((body, { path }) => {
+			const { flow } = (body as { processGroupFlow?: { flow: Flow } }).processGroupFlow ?? {};
+			if (path.endsWith('/root')) moved = flow?.connections ?? [];
+			return path.endsWith(`/flow/process-groups/${child.id}`) ? { processGroupFlow: { id: child.id, flow: { connections: moved } } } : body;
+		});
+
+		const { filePath, summary } = await collectInto(resources.tempDir(), clientFor(nifi), { events: 0 });
+		expect(summary).toMatchObject({ connections: 1 });
+		expect(rows(filePath, 'SELECT COUNT(*) AS count FROM connections_info')).toEqual([{ count: 1 }]);
+	});
+
 	it('opens a group once that is listed twice', async () => {
 		const nifi = await resources.nifi();
 		const child = nifi.flow.addGroup({ name: 'Child' });
