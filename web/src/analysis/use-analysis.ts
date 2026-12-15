@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
+import { RequestError } from '../request.js';
 import type { AnalysisDetails, LogLine } from '../types.js';
 
 const EVERY_MS = 1000;
 const RETRY_MS = 4000;
 const isOver = (details: AnalysisDetails): boolean => details.state !== 'queued' && details.state !== 'running';
+/** A missing analysis or a sign-out does not change by asking again; a busy or unreachable server can. */
+const isWorthRetrying = (error: unknown): boolean =>
+	!(error instanceof RequestError) || error.status === 0 || error.status >= 500;
 
 export interface AnalysisProgress { readonly details: AnalysisDetails | null; readonly log: readonly LogLine[]; readonly error: Error | null }
 
@@ -36,7 +40,7 @@ export function useAnalysis(analysisId: string, onFinished: () => void): Analysi
 			} catch (error) {
 				if (controller.signal.aborted) return;
 				setProgress(previous => ({ ...previous, error: error instanceof Error ? error : new Error(String(error)) }));
-				timer = setTimeout(() => void run(true), RETRY_MS);
+				if (isWorthRetrying(error)) timer = setTimeout(() => void run(true), RETRY_MS);
 			}
 		};
 		setProgress({ details: null, log: [], error: null });
