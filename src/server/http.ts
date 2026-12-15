@@ -11,6 +11,8 @@ import type { ConnectionRegistry, SignedIn } from './connections.js';
  * Its value is the key of the session the page belongs to, or `1` when it does not say.
  */
 export const REQUEST_HEADER = 'x-nifi-analyzer';
+/** Set by the page on what it repeats by itself, which must not keep a forgotten sign-in alive. */
+export const REPEAT_HEADER = 'x-repeat';
 const ANY_SESSION = '1';
 
 export class HttpError extends Error {
@@ -56,7 +58,7 @@ export type Signed = (req: Request, options?: { readonly isUse?: boolean }) => S
 
 export function createSessionLookup(connections: ConnectionRegistry, cookie: SessionCookie): Signed {
 	return (req, options) => {
-		const connection = connections.session(cookie.read(req), options);
+		const connection = connections.session(cookie.read(req), options ?? { isUse: req.header(REPEAT_HEADER) !== '1' });
 		if (!connection) throw new HttpError(401, 'Please sign in again.', 'signed-out');
 		if (!isForSession(req, connection.key)) {
 			throw new HttpError(401, 'This browser has signed in again in another tab. Reload the page to continue there.', 'signed-out');

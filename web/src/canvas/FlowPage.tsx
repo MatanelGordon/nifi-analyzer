@@ -39,7 +39,7 @@ export function FlowPage({ groupId: addressedId, selected }: FlowPageProps): Rea
 	// “root” and the id of the top group mean the same. One name for it keeps the canvas in place when a link uses the other.
 	const [rootId, setRootId] = useState<string | null>(null);
 	const groupId = addressedId === rootId ? 'root' : addressedId;
-	const { data: flow, error, updatedAt, reload } = useResource(`group:${groupId}`, signal => api.group(groupId, signal), FLOW);
+	const { data: flow, error, updatedAt, reload } = useResource(`group:${groupId}`, (signal, isRepeat) => api.group(groupId, signal, isRepeat), FLOW);
 	useEffect(() => {
 		if (groupId === 'root' && flow) setRootId(flow.id);
 	}, [groupId, flow]);

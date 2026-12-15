@@ -28,13 +28,23 @@ const remember = (session: SessionInfo): SessionInfo => {
 	return session;
 };
 
-export interface RequestOptions { readonly method?: 'GET' | 'POST' | 'DELETE'; readonly body?: unknown; readonly signal?: AbortSignal | undefined }
+export interface RequestOptions {
+	readonly method?: 'GET' | 'POST' | 'DELETE';
+	readonly body?: unknown;
+	readonly signal?: AbortSignal | undefined;
+	/** Asked again by a timer, not by the person. It does not keep the sign-in alive. */
+	readonly isRepeat?: boolean | undefined;
+}
 
-export async function request<T>(path: string, { method = 'GET', body, signal }: RequestOptions = {}): Promise<T> {
+export async function request<T>(path: string, { method = 'GET', body, signal, isRepeat = false }: RequestOptions = {}): Promise<T> {
 	const response = await send(path, {
 		method,
 		signal: signal ?? null,
-		headers: { 'x-nifi-analyzer': sessionKey, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+		headers: {
+			'x-nifi-analyzer': sessionKey,
+			...(isRepeat ? { 'x-repeat': '1' } : {}),
+			...(body === undefined ? {} : { 'content-type': 'application/json' }),
+		},
 		body: body === undefined ? null : JSON.stringify(body),
 	});
 	const text = await response.text();

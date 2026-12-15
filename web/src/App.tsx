@@ -36,7 +36,7 @@ export function App(): ReactElement {
 
 function SignedIn({ app, access }: { readonly app: AppInfo; readonly access: Access }): ReactElement {
 	const route = useRoute();
-	const analyses = useResource('analyses', signal => api.analyses(signal), ANALYSES);
+	const analyses = useResource('analyses', (signal, isRepeat) => api.analyses(signal, isRepeat), ANALYSES);
 	const queryDraft = useRef(FIRST_QUERY);
 	const workspace: Workspace = { app, session: access.session, analyses, queryDraft };
 	const title = PAGES.find(({ page }) => page === route.page)?.label;

@@ -23,9 +23,11 @@ const startOf = <T>(key: string | null): State<T> => ({ key, data: null, updated
 
 /**
  * Loads something and, with `refresh`, keeps it fresh. A change of `key` starts over; `null` loads
- * nothing. The next request waits for the previous one.
+ * nothing. The next request waits for the previous one. `isRepeat` tells `load` that a timer asks.
  */
-export function useResource<T>(key: string | null, load: (signal: AbortSignal) => Promise<T>, refresh?: Refresh): Resource<T> {
+export function useResource<T>(
+	key: string | null, load: (signal: AbortSignal, isRepeat: boolean) => Promise<T>, refresh?: Refresh
+): Resource<T> {
 	const [state, setState] = useState<State<T>>(startOf(key));
 	const [round, setRound] = useState(0);
 	const loadLatest = useRef(load);
@@ -44,12 +46,12 @@ export function useResource<T>(key: string | null, load: (signal: AbortSignal) =
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		let isBetweenRounds = false;
 
-		const run = async (): Promise<void> => {
+		const run = async (isRepeat = false): Promise<void> => {
 			isBetweenRounds = false;
 			clearTimeout(timer);
 			setState(previous => (previous.key === key ? { ...previous, isLoading: true } : startOf(key)));
 			try {
-				const data = await loadLatest.current(signal);
+				const data = await loadLatest.current(signal, isRepeat);
 				if (!signal.aborted) setState(previous => ({ key, data: reuse(previous.data, data), updatedAt: Date.now(), error: null, isLoading: false }));
 			} catch (error) {
 				if (signal.aborted) return;
@@ -59,7 +61,7 @@ export function useResource<T>(key: string | null, load: (signal: AbortSignal) =
 			if (everyMs === undefined || signal.aborted) return;
 			isBetweenRounds = true;
 			timer = setTimeout(() => {
-				if (!document.hidden || everyMsWhenHidden !== undefined) void run();
+				if (!document.hidden || everyMsWhenHidden !== undefined) void run(true);
 			}, document.hidden ? everyMsWhenHidden ?? everyMs : everyMs);
 		};
 		// Coming back to the tab should not show numbers from an hour ago.

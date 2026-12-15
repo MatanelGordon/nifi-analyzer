@@ -9,7 +9,7 @@ const STATUS = { everyMs: 10_000 };
 
 /** The same counters, in the same order, as the strip under NiFi's own toolbar. */
 export function StatusStrip(): ReactElement {
-	const { data, error, isLoading, updatedAt, reload } = useResource('status', signal => api.status(signal), STATUS);
+	const { data, error, isLoading, updatedAt, reload } = useResource('status', (signal, isRepeat) => api.status(signal, isRepeat), STATUS);
 	const flow = data?.flow;
 	const cluster = data?.cluster;
 	const isMissingNodes = cluster !== undefined && cluster.connectedNodes < cluster.totalNodes;

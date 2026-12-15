@@ -21,9 +21,9 @@ export function useAnalysis(analysisId: string, onFinished: () => void): Analysi
 		let timer: ReturnType<typeof setTimeout>;
 		let lastSeq = 0;
 		let wasRunning = false;
-		const run = async (): Promise<void> => {
+		const run = async (isRepeat = false): Promise<void> => {
 			try {
-				const details = await api.analysis(analysisId, lastSeq, controller.signal);
+				const details = await api.analysis(analysisId, lastSeq, controller.signal, isRepeat);
 				if (controller.signal.aborted) return;
 				lastSeq = details.log.at(-1)?.seq ?? lastSeq;
 				setProgress(previous => ({ details, log: [...previous.log, ...details.log], error: null }));
@@ -32,11 +32,11 @@ export function useAnalysis(analysisId: string, onFinished: () => void): Analysi
 					return;
 				}
 				wasRunning = true;
-				timer = setTimeout(() => void run(), EVERY_MS);
+				timer = setTimeout(() => void run(true), EVERY_MS);
 			} catch (error) {
 				if (controller.signal.aborted) return;
 				setProgress(previous => ({ ...previous, error: error instanceof Error ? error : new Error(String(error)) }));
-				timer = setTimeout(() => void run(), RETRY_MS);
+				timer = setTimeout(() => void run(true), RETRY_MS);
 			}
 		};
 		setProgress({ details: null, log: [], error: null });

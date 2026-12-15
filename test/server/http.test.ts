@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { SqlError } from '../../src/analysis/sql.js';
 import { NiFiError, type NiFiErrorKind } from '../../src/nifi/errors.js';
-import { abortWithClient, handleError, HttpError, createSessionCookie, param, parse } from '../../src/server/http.js';
+import type { ConnectionRegistry, SignedIn } from '../../src/server/connections.js';
+import { abortWithClient, handleError, HttpError, createSessionCookie, createSessionLookup, param, parse } from '../../src/server/http.js';
 
 /** What the browser gets for an error. */
 function answerTo(error: unknown): { readonly status: number; readonly body: unknown } {
@@ -64,6 +65,17 @@ describe('reading a request', () => {
 		expect(() => parse(schema, { a: { b: 'x' } })).toThrow(/^a\.b: /);
 		expect(() => parse(schema, undefined)).toThrow(/^Request: /);
 		expect(() => param({ params: {} } as Request, 'id')).toThrow('id is missing.');
+	});
+
+	it('counts what the person asks as activity, and not what the page repeats by itself', () => {
+		const asked: unknown[] = [];
+		const connections = { session: (_id: unknown, options: unknown) => { asked.push(options); return { key: 'k' } as SignedIn; } } as unknown as ConnectionRegistry;
+		const signed = createSessionLookup(connections, createSessionCookie('s'));
+		const requestWith = (headers: Record<string, string>) => ({ headers, header: (name: string) => headers[name] }) as unknown as Request;
+		signed(requestWith({ 'x-nifi-analyzer': 'k' }));
+		signed(requestWith({ 'x-nifi-analyzer': 'k', 'x-repeat': '1' }));
+		signed(requestWith({ 'x-repeat': '1' }), { isUse: true });
+		expect(asked).toEqual([{ isUse: true }, { isUse: false }, { isUse: true }]);
 	});
 
 	it('stops working for a browser that has gone away, not for one that got its answer', () => {
