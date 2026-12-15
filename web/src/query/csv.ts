@@ -14,6 +14,9 @@ function cell(value: string | number | null): string {
 	return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
+/** Some browsers start the download after `click` returns, and need the file until then. */
+const KEEP_FILE_MS = 60_000;
+
 export function downloadCsv(result: SqlResult, fileName: string): void {
 	// Excel only reads UTF-8 correctly when the file starts with this mark.
 	const url = URL.createObjectURL(new Blob(['﻿', toCsv(result)], { type: 'text/csv;charset=utf-8' }));
@@ -21,5 +24,5 @@ export function downloadCsv(result: SqlResult, fileName: string): void {
 	link.href = url;
 	link.download = fileName;
 	link.click();
-	URL.revokeObjectURL(url);
+	setTimeout(() => URL.revokeObjectURL(url), KEEP_FILE_MS);
 }
