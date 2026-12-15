@@ -87,15 +87,17 @@ export function createJobManager(options: JobManagerOptions): JobManager {
 			return;
 		}
 		await new Promise<void>((resolve, reject) => {
-			const proceed = (): void => resolve();
-			queue.push(proceed);
-			signal.addEventListener('abort', () => {
-				const position = queue.indexOf(proceed);
-				// Already handed a slot: let the run start and notice the cancellation itself.
-				if (position < 0) return;
-				queue.splice(position, 1);
+			const leave = (): void => {
+				queue.splice(queue.indexOf(proceed), 1);
 				reject(new NiFiError('cancelled', 'Cancelled'));
-			}, { once: true });
+			};
+			// Once it has a slot, the run notices a cancellation itself.
+			const proceed = (): void => {
+				signal.removeEventListener('abort', leave);
+				resolve();
+			};
+			queue.push(proceed);
+			signal.addEventListener('abort', leave, { once: true });
 		});
 	}
 

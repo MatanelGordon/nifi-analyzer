@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -128,6 +129,21 @@ describe('several analyses', () => {
 		await expect.poll(() => ids.map(id => state(jobs, id))).toEqual(['running', 'queued']);
 		jobs.cancel(ANA, ids[0] ?? '');
 		await expect.poll(() => ids.map(id => state(jobs, id))).toEqual(['cancelled', 'running']);
+	});
+
+	it('that had to wait leave nothing behind on their signal', async () => {
+		const nifi = await resources.nifi();
+		const listeners: number[] = [];
+		const { jobs } = manager({
+			maxParallel: 1,
+			run: (task, progress, signal) => {
+				listeners.push(getEventListeners(signal, 'abort').length);
+				return analyze(task, progress, signal);
+			},
+		});
+		const ids = [1, 2].map(() => jobs.start(ANA, clientFor(nifi), REQUEST).id);
+		await expect.poll(() => ids.map(id => state(jobs, id))).toEqual(['completed', 'completed']);
+		expect(listeners).toEqual([0, 0]);
 	});
 
 	it('are listed newest first, and only to their owner', async () => {
