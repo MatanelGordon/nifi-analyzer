@@ -253,9 +253,9 @@ const HOPS = `
 
 /** FlowFiles that are much older after a step than before it have been waiting in between. */
 function longWaits(db: Database.Database): LocalFinding[] {
-	const rows = db.prepare<[number, number], ComponentColumns & { connectionId: string; source: string; wait: number }>(`
+	const rows = db.prepare<[number, number], ComponentColumns & { connectionId: string; sourceId: string; source: string; wait: number }>(`
 		${HOPS}
-		SELECT ${COMPONENT}, MIN(hops.connection_id) AS connectionId, s.name AS source,
+		SELECT ${COMPONENT}, MIN(hops.connection_id) AS connectionId, s.id AS sourceId, s.name AS source,
 			AVG(dh.average_lineage_duration - sh.average_lineage_duration) AS wait
 		FROM hops
 		JOIN processors_info p ON p.id = hops.id
@@ -267,7 +267,8 @@ function longWaits(db: Database.Database): LocalFinding[] {
 		WHERE sh.average_lineage_duration > 0 AND dh.average_lineage_duration > 0
 		GROUP BY s.id, p.id HAVING wait >= ? ORDER BY wait DESC LIMIT ?`).all(QUEUE_WAIT_WARNING_MS, MAX_FINDINGS_PER_KIND);
 	return rows.map(row => ({
-		id: `queue-wait:${row.connectionId}:${row.source}`,
+		// Names repeat; ids do not.
+		id: `queue-wait:${row.connectionId}:${row.sourceId}`,
 		severity: 'warning',
 		kind: 'queue-wait',
 		title: `FlowFiles wait long before “${row.name}”`,

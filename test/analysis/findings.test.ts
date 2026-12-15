@@ -130,6 +130,19 @@ describe('a long wait between two processors', () => {
 		expect(performance.now() - startedAt).toBeLessThan(4000);
 	}, 30_000);
 
+	it('keeps two waits apart that come from processors of the same name', () => {
+		const findings = find('queue-wait', store => {
+			store.saveGroup(aFlow({
+				processors: [aProcessor({ id: 'a1', name: 'Same' }), aProcessor({ id: 'a2', name: 'Same' }), aProcessor({ id: 'b' })],
+				connections: [aConnection('a1', 'b'), aConnection('a2', 'b')],
+			}));
+			for (const id of ['a1', 'a2']) store.saveHistory(id, { total: [aPoint(NOW + 1000, { averageLineageMs: 1000 })], nodes: [] });
+			store.saveHistory('b', { total: [aPoint(NOW + 4000, { averageLineageMs: 121_000 })], nodes: [] });
+		});
+		expect(findings).toHaveLength(2);
+		expect(new Set(findings.map(finding => finding.id)).size).toBe(2);
+	});
+
 	it('is not reported under a minute, or when one side had nothing to do', () => {
 		expect(find('queue-wait', waiting(1000, 50_000))).toEqual([]);
 		expect(find('queue-wait', waiting(0, 500_000))).toEqual([]);
