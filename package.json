@@ -1,18 +1,32 @@
 {
 	"name": "nifi-analyzer",
-	"version": "1.0.0",
-	"description": "Apache NiFi processor information extractor and analyzer",
+	"version": "2.0.0",
+	"description": "Find out why an Apache NiFi flow is slow or failing",
 	"type": "module",
-	"main": "index.js",
+	"exports": {
+		"types": "./dist/app/index.d.ts",
+		"default": "./dist/app/index.js"
+	},
 	"files": [
-		"dist/"
+		"dist/",
+		"llm.md"
 	],
-	"packageManager": "pnpm@8.8.0",
+	"packageManager": "pnpm@10.34.10",
 	"scripts": {
-		"start": "tsx src/script/index.ts",
-		"start:server": "tsx src/server/index.ts",
-		"dev:server": "tsx src/server/index.ts --watch",
-		"build": "tsc"
+		"dev": "node scripts/dev.mjs",
+		"dev:server": "tsx watch src/server/index.ts",
+		"dev:web": "vite",
+		"start": "node dist/app/server/index.js",
+		"start:server": "node dist/app/server/index.js",
+		"start:script": "tsx src/cli.ts",
+		"analyze": "tsx src/cli.ts",
+		"typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
+		"build": "pnpm build:server && vite build",
+		"build:server": "tsc -p tsconfig.build.json && node scripts/copy-assets.mjs",
+		"test": "vitest run",
+		"test:coverage": "vitest run --coverage",
+		"test:browser": "vite build && vitest run --config vitest.browser.config.ts",
+		"test:e2e": "vitest run --config vitest.e2e.config.ts"
 	},
 	"keywords": [
 		"nifi",
@@ -23,37 +37,47 @@
 	],
 	"author": "",
 	"license": "ISC",
-	"dependencies": {
-		"axios": "^1.11.0",
-		"better-sqlite3": "^9.6.0",
-		"chalk": "^5.6.0",
-		"dayjs": "^1.11.18",
-		"express": "^5.1.0",
-		"helmet": "^8.1.0",
-		"lodash": "^4.17.21",
-		"md5": "^2.3.0",
-		"morgan": "^1.10.1",
-		"prompts": "^2.4.2",
-		"socket.io": "4.8.1",
-		"sqlite3": "^5.1.6",
-		"tsx": "^4.20.5",
-		"yargs": "17.7.2"
-	},
 	"devDependencies": {
-		"@types/better-sqlite3": "^7.6.13",
-		"@types/express": "^5.0.3",
-		"@types/lodash": "^4.17.20",
-		"@types/md5": "^2.3.5",
+		"@fontsource/roboto": "^5.3.1",
+		"@fontsource/roboto-slab": "^5.3.1",
+		"@types/better-sqlite3": "^9.6.0",
+		"@types/express": "^5.0.6",
 		"@types/morgan": "^1.9.10",
-		"@types/node": "^20.0.0",
+		"@types/node": "24",
 		"@types/prompts": "^2.4.9",
-		"@types/yargs": "^17.0.33",
-		"typescript": "^5.9.2"
+		"@types/react": "^19.3.4",
+		"@types/react-dom": "^19.3.0",
+		"@types/yargs": "^17.0.35",
+		"@vitejs/plugin-react": "^6.3.1",
+		"@vitest/coverage-v8": "^5.1.2",
+		"axe-core": "^4.14.1",
+		"playwright-core": "~1.66.0",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1",
+		"tsx": "^4.23.16",
+		"typescript": "~5.9",
+		"vite": "^8.4.3",
+		"vitest": "^5.1.2"
 	},
 	"pnpm": {
 		"onlyBuiltDependencies": [
-			"better-sqlite3",
-			"sqlite3"
+			"esbuild"
+		],
+		"ignoredBuiltDependencies": [
+			"better-sqlite3"
 		]
+	},
+	"engines": {
+		"node": ">=22.12"
+	},
+	"dependencies": {
+		"axios": "^1.22.0",
+		"better-sqlite3": "^13.2.0",
+		"express": "^5.3.0",
+		"helmet": "^9.0.0",
+		"morgan": "^1.12.1",
+		"prompts": "^2.4.2",
+		"yargs": "^18.2.1",
+		"zod": "^4.6.7"
 	}
 }

@@ -4,6 +4,9 @@
 # Usage: ./start-nifi.sh [v1|v2]
 # Default: v1
 
+# The compose file and its settings are one folder up, wherever this is started from
+cd "$(dirname "$0")/.." || exit 1
+
 # Check if docker is installed
 if ! command -v docker &> /dev/null; then
     echo "❌ Error: Docker is not installed"
@@ -24,7 +27,7 @@ VERSION=${1:-v1}
 if [ -f ".local-nifi.env" ]; then
     source .local-nifi.env
 else
-    echo "⚠️ Warning: .nifi.env file not found, using default values"
+    echo "⚠️ Warning: .local-nifi.env file not found, using default values"
     NIFI_WEB_HTTPS_PORT=8080
     SINGLE_USER_CREDENTIALS_USERNAME=admin
     SINGLE_USER_CREDENTIALS_PASSWORD=12345678Admin!
@@ -52,4 +55,4 @@ echo "👤 Username: ${SINGLE_USER_CREDENTIALS_USERNAME}"
 echo "🔑 Password: ${SINGLE_USER_CREDENTIALS_PASSWORD}"
 echo ""
 echo "📊 To stop NiFi, run:"
-echo "   ./scripts/stop-nifi.sh $VERSION"
+echo "   nifi/scripts/stop-nifi.sh $VERSION"

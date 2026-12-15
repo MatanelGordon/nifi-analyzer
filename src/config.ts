@@ -1,37 +1,99 @@
-export interface Config {
-	nifiUrl: string;
-	nifiUsername: string;
-	nifiPassword: string;
-	pgId: string | null;
-	dbPath: string;
-	noExit: boolean;
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
+
+/** Found by looking upwards, because the depth differs between `src/` and `dist/app/`. */
+export const PROJECT_ROOT = findProjectRoot(path.dirname(fileURLToPath(import.meta.url)));
+export const APP_VERSION: string = JSON.parse(readFileSync(path.join(PROJECT_ROOT, 'package.json'), 'utf8')).version;
+
+export const DEFAULT_PROVENANCE_EVENTS = 10_000;
+export const MAX_PROVENANCE_EVENTS = 1_000_000;
+
+/** A setting that is on or off. */
+export const flag = z.string().trim().toLowerCase().transform((value, context) => {
+	if (['true', '1', 'yes', 'on'].includes(value)) return true;
+	if (['false', '0', 'no', 'off'].includes(value)) return false;
+	context.addIssue({ code: 'custom', message: 'must be true or false' });
+	return z.NEVER;
+});
+const text = z.string().trim();
+
+const environment = z.object({
+	PORT: z.coerce.number().int().min(0).max(65_535).default(3000),
+	HOST: z.string().default('0.0.0.0'),
+	DATA_DIR: z.string().default('./data'),
+	ANALYSIS_TTL_HOURS: z.coerce.number().positive().default(24),
+	MAX_PARALLEL_ANALYSES: z.coerce.number().int().min(1).default(2),
+	NIFI_URL: text.optional(),
+	NIFI_USERNAME: text.optional(),
+	NIFI_PASSWORD: z.string().optional(),
+	NIFI_VERIFY_TLS: flag.optional(),
+	NIFI_CA_FILE: text.optional(),
+	LOCALHOST_ADDRESS: text.optional(),
+	TRUST_PROXY: flag.default(false),
+	/** Allows `POST /update-llm`. The endpoint is off without it. */
+	PASSWORD: text.optional(),
+});
+
+export interface AppConfig {
+	readonly port: number;
+	readonly host: string;
+	readonly dataDir: string;
+	readonly analysisTtlMs: number;
+	readonly maxParallelAnalyses: number;
+	/** Whether a proxy sits in front of the app, whose X-Forwarded headers can be believed. */
+	readonly trustProxy: boolean;
+	readonly nifi: {
+		readonly url: string | undefined;
+		readonly username: string | undefined;
+		readonly password: string | undefined;
+		readonly verifyTls: boolean;
+		readonly caFile: string | undefined;
+		readonly localhostAddress: string | undefined;
+	};
+	readonly llmUpdatePassword: string | undefined;
 }
 
-export async function getConfig(conf: Partial<Config> = {}): Promise<Config> {
-  const nifiUrl = conf.nifiUrl ?? process.env.NIFI_URL ?? 'https://localhost:8080';
-  const nifiUsername = conf.nifiUsername ?? process.env.NIFI_USERNAME ?? 'admin';
-  const nifiPassword = conf.nifiPassword ?? process.env.NIFI_PASSWORD ?? '12345678Admin!';
-  const pgId = conf.pgId ?? process.env.PG_ID ?? null;
-  const dbPath = conf.dbPath ?? process.env.DB_PATH ?? './data/output.db';
-
-  console.log('📋 Configuration:');
-  console.log(`  NiFi URL: ${nifiUrl}`);
-  console.log(`  Username: ${nifiUsername}`);
-  console.log(`  Database Path: ${dbPath} (SQLite)`);
-  console.log(`  Process Group ID: ${pgId || 'Not specified (will prompt)'}`);
-  console.log('\n');
-
-  return {
-		nifiUrl: removeTrailingSlash(nifiUrl),
-		nifiUsername,
-		nifiPassword,
-		pgId,
-		dbPath,
-		noExit: conf.noExit ?? false,
-  };
+/** Checks settings against a schema, and names every wrong one at once. */
+export function readSettings<T>(schema: z.ZodType<T>, env: NodeJS.ProcessEnv): T {
+	// Docker Compose passes variables that are not set as empty text.
+	const given = Object.fromEntries(Object.entries(env).filter(([, value]) => value?.trim()));
+	const parsed = schema.safeParse(given);
+	if (parsed.success) return parsed.data;
+	const problems = parsed.error.issues.map(issue => `  ${issue.path.join('.')}: ${issue.message}`);
+	throw new Error(`Invalid settings:\n${problems.join('\n')}`);
 }
 
-function removeTrailingSlash(url: string): string {
-  return url.endsWith('/') ? url.slice(0, -1) : url;
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+	const values = readSettings(environment, env);
+	if (values.NIFI_CA_FILE && !existsSync(values.NIFI_CA_FILE)) {
+		throw new Error(`Invalid settings:\n  NIFI_CA_FILE: ${values.NIFI_CA_FILE} does not exist`);
+	}
+	return {
+		port: values.PORT,
+		host: values.HOST,
+		dataDir: path.resolve(values.DATA_DIR),
+		analysisTtlMs: values.ANALYSIS_TTL_HOURS * 3_600_000,
+		maxParallelAnalyses: values.MAX_PARALLEL_ANALYSES,
+		trustProxy: values.TRUST_PROXY,
+		nifi: {
+			url: values.NIFI_URL,
+			username: values.NIFI_USERNAME,
+			password: values.NIFI_PASSWORD,
+			// Whoever provides a certificate file wants it to be used.
+			verifyTls: values.NIFI_VERIFY_TLS ?? (values.NIFI_CA_FILE !== undefined),
+			caFile: values.NIFI_CA_FILE,
+			localhostAddress: values.LOCALHOST_ADDRESS,
+		},
+		llmUpdatePassword: values.PASSWORD,
+	};
+}
 
+/** The nearest folder upwards that has a package.json. */
+export function findProjectRoot(from: string): string {
+	if (existsSync(path.join(from, 'package.json'))) return from;
+	const parent = path.dirname(from);
+	if (parent === from) throw new Error('package.json not found');
+	return findProjectRoot(parent);
 }

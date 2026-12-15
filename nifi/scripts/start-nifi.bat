@@ -5,6 +5,9 @@ REM Script to start NiFi with specified version
 REM Usage: start-nifi.bat [v1|v2]
 REM Default: v1
 
+REM The compose file and its settings are one folder up, wherever this is started from
+cd /d "%~dp0.."
+
 REM Check if docker is installed
 where docker >nul 2>&1
 if %errorlevel% neq 0 (
@@ -31,7 +34,7 @@ if exist .local-nifi.env (
         set %%G=%%H
     )
 ) else (
-    echo ⚠️ Warning: .nifi.env file not found, using default values
+    echo ⚠️ Warning: .local-nifi.env file not found, using default values
     set NIFI_WEB_HTTPS_PORT=8080
     set SINGLE_USER_CREDENTIALS_USERNAME=admin
     set SINGLE_USER_CREDENTIALS_PASSWORD=12345678Admin!

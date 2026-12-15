@@ -1,0 +1,109 @@
+/* The colours of NiFi's own canvas, with a dark set chosen by hand rather than inverted. */
+:root {
+	color-scheme: light;
+	--canvas: #f9fafb;
+	--grid: #e5ebed;
+	--header: #aabbc3;
+	--header-hover: #c7d2d7;
+	--strip: #e3e8eb;
+	--surface: #ffffff;
+	--surface-2: #f4f6f7;
+	--hover: #eaeff1;
+	--selected: #dfe9eb;
+	--border: #d3dce0;
+	--border-strong: #aabbc3;
+	--card-border: #c3cdd2;
+
+	--ink: #262626;
+	--ink-2: #4f6975;
+	--icon: #6a8592;
+	--value: #775351;
+	--accent: #004849;
+	--on-accent: #ffffff;
+	--accent-hover: #0b6061;
+	--focus: #00848a;
+
+	/* A shade darker than in NiFi: at least 3:1 on cards and on the strip, because the icon alone shows the state. */
+	--running: #3f9168;
+	--stopped: #bd5f5f;
+	--invalid: #a87428;
+	--disabled: #6a828e;
+	--transmitting: #44a3cf;
+	--connection: #3b4a51;
+
+	--good-ink: #1f7a52;
+	--good-wash: #e9f5ef;
+	--warning-ink: #8a5a10;
+	--warning-wash: #fbf3e6;
+	--warning-line: #e0bd85;
+	--critical: #ba554a;
+	--critical-ink: #a8433a;
+	--critical-wash: #fbeeec;
+	--critical-line: #e3b0aa;
+
+	--series-1: #008e98;
+	--series-2: #c2622d;
+	--track: #d8dfe2;
+
+	--shadow: 0 1px 6px rgb(0 0 0 / 0.25);
+	--shadow-card: 0 1px 4px rgb(38 58 66 / 0.18);
+	--shadow-dialog: 0 8px 32px rgb(20 36 42 / 0.35);
+
+	--font: Roboto, system-ui, sans-serif;
+	--font-slab: 'Roboto Slab', Georgia, serif;
+	--font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+
+	--header-height: 56px;
+	--strip-height: 33px;
+	--crumbs-height: 31px;
+}
+
+:root[data-theme='dark'] {
+	color-scheme: dark;
+	--canvas: #141c20;
+	--grid: #1e292e;
+	--header: #23343c;
+	--header-hover: #31454f;
+	--strip: #1b282e;
+	--surface: #1b2529;
+	--surface-2: #222f34;
+	--hover: #2a3b43;
+	--selected: #2c434a;
+	--border: #31424a;
+	--border-strong: #456069;
+	--card-border: #3c515a;
+
+	--ink: #e6ecee;
+	--ink-2: #9db1ba;
+	--icon: #86a1ad;
+	--value: #dcb5ab;
+	--accent: #7cc5c3;
+	--on-accent: #0d2224;
+	--accent-hover: #9ad8d6;
+	--focus: #7cc5c3;
+
+	--running: #6fbf95;
+	--stopped: #d88a88;
+	--invalid: #d8a75f;
+	--disabled: #7b929d;
+	--transmitting: #5bb3dc;
+	--connection: #93a9b3;
+
+	--good-ink: #86d3ac;
+	--good-wash: #1d3329;
+	--warning-ink: #e6b566;
+	--warning-wash: #362b18;
+	--warning-line: #6d5528;
+	--critical: #cf6a5e;
+	--critical-ink: #f09a90;
+	--critical-wash: #3a2423;
+	--critical-line: #7a423c;
+
+	--series-1: #2fa7a8;
+	--series-2: #d9783f;
+	--track: #34464e;
+
+	--shadow: 0 1px 6px rgb(0 0 0 / 0.5);
+	--shadow-card: 0 1px 4px rgb(0 0 0 / 0.45);
+	--shadow-dialog: 0 8px 32px rgb(0 0 0 / 0.6);
+}

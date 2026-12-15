@@ -1,0 +1,34 @@
+# docker compose up -d     starts NiFi Analyzer on http://localhost:3000
+# See README.md for every setting.
+services:
+  nifi-analyzer:
+    image: nifi-analyzer:latest
+    build: .
+    container_name: nifi-analyzer
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${NIFI_ANALYZER_PORT:-3000}:3000"
+    environment:
+      # Put values into a file called .env next to this one. Empty means the default.
+      NIFI_URL: ${NIFI_URL:-}
+      NIFI_USERNAME: ${NIFI_USERNAME:-}
+      NIFI_PASSWORD: ${NIFI_PASSWORD:-}
+      NIFI_VERIFY_TLS: ${NIFI_VERIFY_TLS:-}
+      NIFI_CA_FILE: ${NIFI_CA_FILE:-}
+      # A NiFi on this same computer is found at https://localhost:8443, as in the browser.
+      LOCALHOST_ADDRESS: ${LOCALHOST_ADDRESS:-host.docker.internal}
+      ANALYSIS_TTL_HOURS: ${ANALYSIS_TTL_HOURS:-}
+      MAX_PARALLEL_ANALYSES: ${MAX_PARALLEL_ANALYSES:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      PASSWORD: ${PASSWORD:-}
+    volumes:
+      - analyses:/data
+      # For NIFI_CA_FILE=/certs/ca.pem
+      # - ./certs:/certs:ro
+    # Gives this computer a name inside the container. Docker Desktop does that by itself, Linux does not.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  analyses:

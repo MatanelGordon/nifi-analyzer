@@ -1,7 +1,11 @@
 @echo off
+setlocal
 REM Script to stop NiFi instances
 REM Usage: stop-nifi.bat [v1|v2|all]
 REM Default: all (stops both v1 and v2 if running)
+
+REM The compose file and its settings are one folder up, wherever this is started from
+cd /d "%~dp0.."
 
 set VERSION=%1
 if "%VERSION%"=="" set VERSION=all

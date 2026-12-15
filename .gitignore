@@ -76,3 +76,9 @@ jspm_packages/
 .Trashes
 ehthumbs.db
 Thumbs.db
+
+# Images saved by scripts/export-image.sh
+nifi-analyzer-*.tar.gz
+
+# Databases being written by the command line program
+*.unfinished
