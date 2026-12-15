@@ -36,13 +36,17 @@ export const analyzeInThread: AnalysisRunner = (task, progress, signal) => new P
 		giveUp = setTimeout(() => void worker.terminate(), PATIENCE_AFTER_CANCEL_MS);
 	};
 	let outcome = (): void => reject(new Error('The analysis stopped unexpectedly. The server may have run out of memory.'));
+	let isDone = false;
 
 	worker.on('message', (message: ThreadMessage) => {
 		switch (message.type) {
 			case 'step': return progress.onStep(message.step, message.total);
 			case 'advance': return progress.onAdvance(message.step, message.done, message.total);
 			case 'message': return progress.onMessage(message.level, message.text);
-			case 'done': outcome = () => resolve(message.result); return undefined;
+			case 'done':
+				isDone = true;
+				outcome = () => resolve(message.result);
+				return undefined;
 			case 'failed': outcome = () => reject(message.kind ? new NiFiError(message.kind, message.message) : new Error(message.message)); return undefined;
 		}
 	});
@@ -54,7 +58,8 @@ export const analyzeInThread: AnalysisRunner = (task, progress, signal) => new P
 	worker.on('exit', () => {
 		clearTimeout(giveUp);
 		signal.removeEventListener('abort', cancel);
-		if (signal.aborted) reject(new NiFiError('cancelled', 'Cancelled'));
+		// A cancel that comes after the last step is too late to throw the result away.
+		if (signal.aborted && !isDone) reject(new NiFiError('cancelled', 'Cancelled'));
 		else outcome();
 	});
 	signal.addEventListener('abort', cancel, { once: true });
