@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { runQuery, SqlError } from '../../src/analysis/sql.js';
+import { endedEarly, runQuery, SqlError } from '../../src/analysis/sql.js';
 import { useResources } from '../support/cleanup.js';
 import { failureOf } from '../support/client.js';
 import { rows, writeDatabase } from '../support/database.js';
@@ -91,4 +91,18 @@ describe('a query cannot do harm', () => {
 		const sql = `${ENDLESS} SELECT printf('%.*c', 9000, 'x') || i FROM n`;
 		expect((await failureOf(runQuery(filePath, sql, { maxRows: 1e9, maxCellLength: 1e9 }))).message).toContain('too much memory');
 	}, 20_000);
+});
+
+describe('a query process that ends without an answer', () => {
+	it.each([[null, 'SIGABRT'], [null, 'SIGKILL'], [134, null]] as const)('ran out of memory when it ends with %s %s', (code, signal) => {
+		expect(endedEarly(code, signal)).toEqual(new SqlError('The query needed too much memory. Select fewer rows or columns.'));
+	});
+
+	it('says how it ended otherwise, as a fault of the program and not of the query', () => {
+		const [crashed, signalled] = [endedEarly(1, null), endedEarly(null, 'SIGTERM')];
+		expect([crashed.message, signalled.message]).toEqual([
+			'The query process ended without an answer (exit code 1).', 'The query process ended without an answer (SIGTERM).',
+		]);
+		expect([crashed, signalled].some(error => error instanceof SqlError)).toBe(false);
+	});
 });

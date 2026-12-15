@@ -48,8 +48,9 @@ async function runInProcess(filePath: string, sql: string, { timeoutMs, ...reque
 			// Stays in place: killing a process that never started reports another error.
 			child.on('error', error => settle(() => reject(error))());
 			signal?.addEventListener('abort', settle(() => reject(new SqlError('The query was cancelled.'))), { once: true });
-			child.once('exit', settle(() => reject(new SqlError('The query needed too much memory. Select fewer rows or columns.'))));
-			// When the process ends before it has read this, “exit” tells what happened.
+			// “close” comes after the channel has delivered the answer, “exit” can come before it.
+			child.once('close', (code, exitSignal) => settle(() => reject(endedEarly(code, exitSignal)))());
+			// When the process ends before it has read this, “close” tells what happened.
 			child.send({ filePath, sql, ...request }, () => undefined);
 		});
 		if (!answer.ok) throw new SqlError(answer.error);
@@ -58,6 +59,17 @@ async function runInProcess(filePath: string, sql: string, { timeoutMs, ...reque
 		child.kill('SIGKILL');
 		running.delete(child);
 	}
+}
+
+/** Node aborts when the heap is full; the system kills a process that takes too much. */
+const OUT_OF_MEMORY_SIGNALS = new Set(['SIGABRT', 'SIGKILL']);
+const OUT_OF_MEMORY_EXIT_CODE = 134;
+
+export function endedEarly(code: number | null, signal: NodeJS.Signals | null): Error {
+	if ((signal !== null && OUT_OF_MEMORY_SIGNALS.has(signal)) || code === OUT_OF_MEMORY_EXIT_CODE) {
+		return new SqlError('The query needed too much memory. Select fewer rows or columns.');
+	}
+	return new Error(`The query process ended without an answer (${signal ?? `exit code ${code}`}).`);
 }
 
 type Answer =
